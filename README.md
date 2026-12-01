@@ -902,7 +902,8 @@ a review: this version does not fingerprint all code or detect every code edit.
 ## Responding to CLI drift
 
 The **CLI drift** workflow (`.github/workflows/drift.yml`) runs every Monday and
-on demand. On Ubuntu and macOS it installs the newest Codex, Claude Code, and
+on demand; GitHub can start a scheduled run hours after its 06:17 UTC slot. On
+Ubuntu and macOS it installs the newest Codex, Claude Code, and
 Copilot releases from npm and runs `scripts/check_drift.py`. That script applies
 Duo's own setup checks without model calls and compares the options each help
 text defines, and Codex `features list` rows (name, stage, state), with the
@@ -932,6 +933,13 @@ do missing or unreadable results from either platform
 (`scripts/drift_report.py`). It closes the issue only when every CLI is
 compatible on both platforms. The repository owner triages it; the issue's
 arrival is the weekly review prompt.
+
+A platform whose check job no hosted runner picked up (GitHub cancels it; the
+job shows no steps and a "not acquired by Runner" annotation) is reported as
+`not run`. That says nothing about the CLIs, so it neither opens nor closes the
+issue; an open issue gets a comment, and the run itself shows as failed. Rerun
+the failed job from the run page, or run the workflow again. A job that started
+and then failed or timed out still needs action.
 
 - For `needs-review`: record the version's fixtures with
   `scripts/record_fixtures.py`, check that Duo uses none of the removed options

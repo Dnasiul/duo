@@ -45,11 +45,14 @@ jobs:
   report:
     # One issue tracks drift: opened or commented on when any platform needs
     # attention (see scripts/drift_report.py), closed only when every platform
-    # reported every CLI compatible against its reviewed baseline.
+    # reported every CLI compatible against its reviewed baseline. A check job
+    # that never got a runner is "not run": it comments on an open issue but
+    # neither opens nor closes one.
     needs: check
     if: always()
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       issues: write
     steps:
@@ -67,13 +70,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="CLI drift: action needed"
+          # Without the job list, missing results need attention as before.
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest" \
+            --jq '[.jobs[] | {name, conclusion, runner_name}]' > jobs.json \
+            || echo "::warning::could not list this run's jobs"
           number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
           shopt -s nullglob
           action=$(python3 scripts/drift_report.py --platforms ubuntu-latest macos-latest \
-            --run-url "$RUN_URL" --open-issue "$number" --body body.md results/drift-*.json)
+            --run-url "$RUN_URL" --open-issue "$number" --jobs jobs.json --body body.md results/drift-*.json)
           case "$action" in
             create) gh issue create --title "$title" --body-file body.md ;;
             comment) gh issue comment "$number" --body-file body.md ;;

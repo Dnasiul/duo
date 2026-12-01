@@ -20,7 +20,11 @@
 - The weekly drift workflow decides the issue with `scripts/drift_report.py`:
   every result other than `compatible`, and missing or unreadable results from
   either platform, open or update the issue; it closes only when every CLI is
-  compatible on both platforms.
+  compatible on both platforms. A check job that no hosted runner picked up is
+  reported as `not run` instead of missing results: it comments on an open
+  issue but neither opens nor closes one. The first scheduled run (2026-11-30)
+  opened an issue only because the macOS job waited 15 minutes without a runner
+  and was cancelled; all three CLIs were compatible on Ubuntu.
 
 - Retry decisions come from one table of failure categories (plan §6, step
   4), recorded as `category` in `attempt_failed` events, instead of from each

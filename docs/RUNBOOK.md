@@ -150,7 +150,9 @@ outside the tested range (...)`. Options:
 
 The weekly **CLI drift** workflow opens a "CLI drift: action needed" issue when a
 new release is untested or fails a control probe, and closes it once everything
-is compatible. Follow the steps in the README section for each result.
+is compatible. Follow the steps in the README section for each result. A
+platform reported `not run` never got a runner (macOS capacity, for example):
+rerun the failed job from the run page.
 
 ## Rejected policies
 

@@ -289,8 +289,8 @@ sys.stdout.write(outputs[key])
             result = self.check("claude", manifest=manifest, **changes)
             others = [{"cli": c, "status": "compatible", "version": "x", "changes": {}}
                       for c in ("codex", "copilot")]
-            rows, attention = report.summarize({p: [result, *others] for p in platforms}, platforms)
-            return result, report.action(attention, open_issue)
+            rows, state = report.summarize({p: [result, *others] for p in platforms}, platforms)
+            return result, report.action(state, open_issue)
 
         # An unreviewed removal in a tested version opens the issue.
         result, action = decide(None, edit=remove_add_dir)
@@ -317,7 +317,7 @@ sys.stdout.write(outputs[key])
         platforms = ["ubuntu-latest", "macos-latest"]
         ok = [{"cli": c, "status": "compatible", "version": "1", "changes": {}}
               for c in ("codex", "claude", "copilot")]
-        self.assertFalse(report.summarize({p: ok for p in platforms}, platforms)[1])
+        self.assertEqual(report.summarize({p: ok for p in platforms}, platforms)[1], report.CLEAN)
         cases = {
             "missing platform": {"ubuntu-latest": ok},
             "unreadable platform": {"ubuntu-latest": ok, "macos-latest": None},
@@ -328,12 +328,54 @@ sys.stdout.write(outputs[key])
             cases[status] = {"ubuntu-latest": ok, "macos-latest": [{**ok[0], "status": status}, *ok[1:]]}
         for name, results in cases.items():
             with self.subTest(name=name):
-                rows, attention = report.summarize(results, platforms)
-                self.assertTrue(attention)
+                rows, state = report.summarize(results, platforms)
+                self.assertEqual(state, report.ATTENTION)
                 self.assertTrue(all(row.count("|") == 7 for row in rows), rows)
-        self.assertEqual([report.action(a, n) for a, n in ((True, None), (True, "3"),
-                                                            (False, "3"), (False, None))],
-                         ["create", "comment", "close", "none"])
+        states = ((report.ATTENTION, None), (report.ATTENTION, "3"), (report.INCOMPLETE, "3"),
+                  (report.INCOMPLETE, None), (report.CLEAN, "3"), (report.CLEAN, None))
+        self.assertEqual([report.action(s, n) for s, n in states],
+                         ["create", "comment", "comment", "none", "close", "none"])
+
+    def test_check_job_without_a_runner_is_not_run_not_drift(self):
+        report = load("drift_report")
+        platforms = ["ubuntu-latest", "macos-latest"]
+        ok = [{"cli": c, "status": "compatible", "version": "1", "changes": {}}
+              for c in ("codex", "claude", "copilot")]
+        no_runner = {"name": "check (macos-latest)", "conclusion": "cancelled", "runner_name": ""}
+        rows, state = report.summarize({"ubuntu-latest": ok}, platforms,
+                                       jobs={"macos-latest": no_runner})
+        self.assertEqual(state, report.INCOMPLETE)
+        self.assertIn("| macos-latest | | | not run |", "\n".join(rows))
+        self.assertTrue(all(row.count("|") == 7 for row in rows), rows)
+        # Drift elsewhere still needs attention.
+        drifted = [{**ok[0], "status": "needs-review"}, *ok[1:]]
+        self.assertEqual(report.summarize({"ubuntu-latest": drifted}, platforms,
+                                          jobs={"macos-latest": no_runner})[1], report.ATTENTION)
+        # A job that ran, failed, timed out on a runner, or is absent from the list still needs attention.
+        for job in ({**no_runner, "conclusion": "failure"},
+                    {**no_runner, "runner_name": "GitHub Actions 12"}, None):
+            with self.subTest(job=job):
+                state = report.summarize({"ubuntu-latest": ok}, platforms,
+                                         jobs={"macos-latest": job} if job else {})[1]
+                self.assertEqual(state, report.ATTENTION)
+        # Unreadable results are not excused by the job list.
+        self.assertEqual(report.summarize({"ubuntu-latest": ok, "macos-latest": None}, platforms,
+                                          jobs={"macos-latest": no_runner})[1], report.ATTENTION)
+
+    def test_job_list_is_read_by_check_job_name(self):
+        report = load("drift_report")
+        path = self.root / "jobs.json"
+        path.write_text(json.dumps([
+            {"name": "check (ubuntu-latest)", "conclusion": "success", "runner_name": "r1"},
+            {"name": "check (macos-latest)", "conclusion": "cancelled", "runner_name": ""},
+            {"name": "report", "conclusion": None, "runner_name": "r2"}, "junk"]))
+        self.assertEqual(sorted(report.load_jobs(path)), ["macos-latest", "ubuntu-latest"])
+        for content in ("", "{", "{}", "null"):
+            with self.subTest(content=content):
+                path.write_text(content)
+                self.assertEqual(report.load_jobs(path), {})
+        self.assertEqual(report.load_jobs(self.root / "absent.json"), {})
+        self.assertEqual(report.load_jobs(None), {})
 
     def test_report_script_writes_body_and_prints_action(self):
         result = self.root / "drift-ubuntu-latest.json"
@@ -346,3 +388,13 @@ sys.stdout.write(outputs[key])
                               "--body", str(body), str(result)], capture_output=True, text=True)
         self.assertEqual((out.returncode, out.stdout), (0, "comment\n"), out.stderr)
         self.assertIn("| macos-latest | | | missing results |", body.read_text())
+        jobs = self.root / "jobs.json"
+        jobs.write_text(json.dumps([{"name": "check (macos-latest)", "conclusion": "cancelled",
+                                     "runner_name": None}]))
+        for open_issue, expected in (("3", "comment\n"), ("", "none\n")):
+            out = subprocess.run([sys.executable, str(SCRIPTS / "drift_report.py"), "--platforms",
+                                  "ubuntu-latest", "macos-latest", "--run-url", "URL", "--open-issue",
+                                  open_issue, "--jobs", str(jobs), "--body", str(body), str(result)],
+                                 capture_output=True, text=True)
+            self.assertEqual((out.returncode, out.stdout), (0, expected), out.stderr)
+            self.assertIn("| macos-latest | | | not run |", body.read_text())
