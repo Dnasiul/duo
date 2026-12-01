@@ -327,7 +327,8 @@ installed by Codex's own update; GitHub Copilot CLI 1.0.117. Pair: native Codex
 `gpt-6-astra` (default effort) with Claude through Copilot
 (`claude-sonnet-5.5`). Versions ran one at a time. 30 model calls: 17 native
 Codex, 13 Copilot. Evidence is kept outside the repository in
-`~/duo-evidence/2026-12-01-linux-codex-copilot-pairs/`. The version probes,
+`~/sim/Tests/DUO/duo-evidence/2026-12-01-linux-codex-copilot-pairs/` (moved from
+`~/duo-evidence/` on 2026-12-01). The version probes,
 `exec --help` comparisons and deterministic write-denial probes for these
 versions were recorded natively on 2026-11-26 and were not repeated.
 
@@ -365,7 +366,8 @@ re-classified with the `reach()` fix described after the table); the installed
 GitHub Copilot CLI **1.0.117**, authenticated through
 `COPILOT_GITHUB_TOKEN` (Copilot Pro account). No native reviewer ran. Ten
 model calls in total: one quota probe, six smoke calls, three in the Duo run.
-Evidence is kept outside the repository in `~/duo-evidence/2026-12-01-linux-copilot/`.
+Evidence is kept outside the repository in
+`~/sim/Tests/DUO/duo-evidence/2026-12-01-linux-copilot/` (moved from `~/duo-evidence/` on 2026-12-01).
 
 - **Quota:** a one-line prompt through `claude-sonnet-5.5` with no tools
   available succeeded (exit 0), so the monthly quota exhausted since
