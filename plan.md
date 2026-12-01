@@ -108,7 +108,7 @@ Owner decision on 2026-11-23; supported range is Python 3.11–3.14.
 
 ### 7.4 Copilot search-only GitHub MCP access
 
-Status: deferred investigation; not started. Effort: small feasibility check; potentially medium implementation and live validation. Blocked on Copilot quota for live work.
+Status: step 1 done on 2026-12-01 (Linux, Copilot 1.0.117; `docs/STATUS.md`, "Copilot search-only GitHub MCP feasibility"): feasible. Any GitHub MCP tool selection switches the built-in server to its read-write endpoint, so a search-only configuration keeps the default `/mcp/readonly` endpoint, which offers no write tool, and narrows its 18 read tools plus `web_search` to `web_search` with `--available-tools` and `--allow-tool 'github-mcp-server(web_search)'`. Live calls with both model families searched successfully and found the hidden read tools and all write tools unavailable. Hiding the read tools is client-enforced. Step 2 not started. Effort: medium implementation and live validation.
 
 Relevant files: `src/duo/copilot.py`, `src/duo/policy.py`, `scripts/check_drift.py`, `tests/test_copilot.py`, `tests/test_web.py`, `tests/fixtures/`, `README.md`, `docs/SECURITY.md`.
 
@@ -179,7 +179,7 @@ Versioned `verdict.json` (schema 1.0, 1.1 in 0.7.0 with `approval_epoch`, 1.2 in
 ## Execution order and release gates
 
 1. **Shipped in 0.9.0 (2026-12-01; `docs/STATUS.md`).** 0.8.3 shipped the Codex 0.168.x–0.172.x range on 2026-11-26. It addressed both Copilot answer-selection cases and the two drift-reporting sites in section 6 steps 1–2, then steps 3–5, and folded in section 5's README model-list correction.
-2. **After the Copilot quota resets:** the section 4 Copilot cell, section 8's Copilot rows (0.168–0.172 pairs done on Linux on 2026-12-01), and section 5's macOS two-family run when on the Mac. Consider section 7.4's feasibility check in the same window.
+2. **After the Copilot quota resets:** the section 4 Copilot cell, section 8's Copilot rows (0.168–0.172 pairs done on Linux on 2026-12-01), and section 5's macOS two-family run when on the Mac. Section 7.4's feasibility check was done in the same window (2026-12-01).
 3. **On the owner's Mac:** the section 4 macOS protocol and section 8's macOS rows, prioritizing the login-shell control and the features shipped in 0.5.0–0.8.2.
 4. **Isolation implementation.** The owner can authorize section 4 step 2 for the tested Linux native mounts, or for narrower mounts after they pass the repeated checks, while the macOS evaluation is pending. Record the owner’s prior-run read and state write decisions for the selected layout. If the owner defers or declines, record the reason and continue independent work.
 5. **Build mode:** only after section 4 ships a profile and the bounded writable role passes its own tests.

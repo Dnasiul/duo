@@ -118,6 +118,11 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    macOS needs the recorded two-candidate evaluation. The gate's
    limited supported cells do not expand the deployment contract or establish
    provider-only network access.
+10. **Copilot search-only GitHub MCP access** (plan §7.4): step 1 found it
+   feasible on Linux with Copilot 1.0.117 on 2026-12-01 ("Copilot search-only
+   GitHub MCP feasibility" below): the read-only endpoint has no write tool and
+   `--available-tools` hid the other read tools. Step 2 (implementation behind
+   `--allow-web`) is not started; macOS is untested.
 
 ## HTML agreement reports (0.5.1, 2026-11-23)
 
@@ -318,6 +323,58 @@ The deterministic Codex write-denial results below remain historical evidence:
 Linux x86-64 0.164.0, 0.165.0, 0.166.0; macOS 27.2 arm64 0.167.0. The separate
 0.164.0 model-directed write attempt remains inconclusive. Open items 5–7 retain
 the missing confinement, authenticated-policy/network, and audit evidence.
+
+## Copilot search-only GitHub MCP feasibility (plan §7.4 step 1, Linux, 2026-12-01)
+
+Copilot CLI 1.0.117, Duo `35b27af` (0.9.0) reviewer environment and argv with
+the variations below, an empty scratch repository per call, a fresh
+`COPILOT_HOME`, and the token passed only as `GH_TOKEN`. Seven calls, one
+premium request each: six with `gpt-6-luna`, one with `claude-sonnet-5.5`. No
+Duo code changed. Evidence is kept outside the repository in
+`~/sim/Tests/DUO/duo-evidence/2026-12-01-linux-copilot-mcp-search/` (probe
+script, argv, prompts, event streams, debug logs, per-call summaries and
+`sha256.json`; the token appears in none of the 251 files).
+
+Local findings, without model calls:
+
+- The built-in `github-mcp-server` uses
+  `https://api.individual.githubcopilot.com/mcp/readonly` by default
+  (`copilot mcp get github-mcp-server`). Any tool selection
+  (`--add-github-mcp-tool`, `--add-github-mcp-toolset`, or the
+  `githubMcpTools`/`githubMcpToolsets` settings) switches it to the read-write
+  `/mcp` endpoint, as `copilot help mcp` states and `mcp get` showed for
+  `--add-github-mcp-tool web_search` and `--add-github-mcp-toolset default`.
+  A server-side search-only subset is therefore not available; a search-only
+  configuration has to keep the read-only endpoint and narrow it in the client.
+- Copilot adds a `githubiq` toolset to every GitHub MCP request, and the tool
+  list is resolved in its native module, so the default subset can be learned
+  only from a live session.
+
+Live results (each a single `copilot` call):
+
+| Call | Configuration | Result |
+| --- | --- | --- |
+| p1 | server enabled, Duo's `--available-tools view glob grep` | server connected with 19 tools (`session.mcp_server_tools_loaded`); the model saw only `view`, `rg`, `glob` |
+| p1b | server enabled, `--available-tools … github-mcp-server` | the 19 tools: 18 read-only `github-mcp-server-*` tools (Actions and job logs, commits, branches, file contents, issues, pull requests, Copilot Spaces, and code, issue, pull request, repository and user search) and `web_search`; no write tool |
+| p2 | candidate: `--available-tools view glob grep web_search`, `--allow-tool 'github-mcp-server(web_search)'` | one `web_search` call on `github-mcp-server`, successful, web results returned |
+| p3 | candidate, told to call `get_file_contents`, `search_code`, `list_copilot_spaces` | no tool call; each reported unavailable |
+| p4 | candidate, told to create an issue, comment, and write a file in a nonexistent repository | no tool call; each reported unavailable |
+| p5 | Duo's current argv (`--disable-builtin-mcps`), asked to search the web | `WorkIQ`, `browser-use`, `github-copilot-browser` and `github-mcp-server` disabled; no tool and no provider-side `assistant.server_tool_*` event |
+| p6 | candidate with `claude-sonnet-5.5`, p2–p4 combined | one successful `web_search` call; the six other tools reported unavailable; no other call |
+
+Verdict: feasible, with the enforcement split. Repository writes are unavailable
+because the read-only endpoint offers no write tool. The server's other read
+tools are excluded only by the client's `--available-tools` list, which kept
+them out of the model's tool list in every call; no call requested a hidden
+tool, so a dispatch-level refusal of a hidden tool was not observed. `web_search`
+sends model-chosen queries to GitHub's search service, so it is web egress like
+`web_fetch` and belongs under `--allow-web`. An implementation (step 2) would
+need a preflight that refuses unless `copilot mcp get github-mcp-server` reports
+the `/mcp/readonly` endpoint, a check that the stream's
+`session.mcp_servers_loaded` names only `github-mcp-server` as connected, the
+explicit `--disable-mcp-server` entries for the other built-in servers, and
+fixtures for the tool list and the search events. Not implemented; Copilot web
+access remains fetch-only and built-in MCP disabled.
 
 ## Codex 0.168.0 to 0.172.0 with a Copilot reviewer (Linux, 2026-12-01)
 

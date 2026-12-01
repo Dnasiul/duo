@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Copilot search-only GitHub MCP feasibility (plan §7.4 step 1, 2026-12-01,
+  Linux, docs only; `docs/STATUS.md`): with Copilot CLI 1.0.117, any GitHub MCP
+  tool selection switches the built-in server to its read-write endpoint, so a
+  search-only configuration keeps the default read-only endpoint and narrows it
+  to `web_search` with `--available-tools` and an explicit allow rule. Seven
+  live calls showed successful searches with both model families, no write tool
+  on the read-only endpoint, the other read tools hidden, and no web search
+  under Duo's current flags. Behavior is unchanged: built-in MCP stays disabled.
+
 ## 0.9.0 (2026-12-01)
 
 ### Changed
