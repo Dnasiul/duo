@@ -12,7 +12,7 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
 | Area | Where |
 | --- | --- |
 | macOS native verification (2026-11-28, plan §8): Codex 0.164.0–0.166.0 and 0.168.0–0.172.0 on macOS 27.2.1 arm64 with version probes, deterministic write denial, inspection and confinement smoke, and a bounded native-pair run each; login-shell probe on 0.172.0 with Homebrew bash (zsh not exercised); context files, Claude stream records, verdicts, `--resume`, a native panel, and `--allow-web` in plan mode. No Copilot calls | "macOS native verification" below |
-| Isolation feasibility gate (2026-11-25, plan §4 step 1 only): Linux bubblewrap battery passed; native Codex with writable `~/.codex` and native Claude completed an authenticated Duo run to agreement; read-only Codex state failed with `EROFS`; Copilot preflight/battery passed but matched confined/unconfined requests hit HTTP 402 `quota_exceeded`; macOS unevaluated. No opt-in profile implemented | [Gate record, boundary/verdict matrix, exact failures, macOS protocol and revised effort estimate](ISOLATION_GATE.md) |
+| Isolation feasibility gate (2026-11-25, plan §4 step 1 only): Linux bubblewrap battery passed; native Codex with writable `~/.codex` and native Claude completed an authenticated Duo run to agreement; read-only Codex state failed with `EROFS`; Copilot preflight/battery passed but matched confined/unconfined requests hit HTTP 402 `quota_exceeded` (rerun 2026-12-01 after the quota reset: confined calls completed, Copilot's `view` tool was refused by the boundary, and a confined Copilot pair agreed); macOS unevaluated. No opt-in profile implemented | [Gate record, boundary/verdict matrix, exact failures, macOS protocol and revised effort estimate](ISOLATION_GATE.md) |
 | Reviewer panels (0.8.0, plan §13): optional roster-defined N-reviewer panels, unanimity on one subject, diversity classification/warnings, verdict schema 1.2 + panel gate rule/hash checks, checkpoint schema 2 + roster hash validation | `src/duo/models.py`, `src/duo/workflow.py`, `src/duo/cli.py`, `src/duo/diversity.py`, `src/duo/verdicts.py`, `src/duo/checkpoints.py`, `examples/check_verdict.py`, `tests/test_panels.py` |
 | Persistent checkpoints (0.7.0, plan §12): explicit recovery, durable attempt reservations and publication intents, fresh approval epochs, protected cleanup | `src/duo/checkpoints.py`, `src/duo/workflow.py`, `src/duo/cli.py`, `src/duo/cleanup.py`, `tests/test_resume.py`; "Persistent checkpoints" below |
 | §7.1 snapshot-order test canonicalizes the source path in its read filter (`50705f5`, test-only): production `load_blocked_source` resolves the source run directory before reading snapshots, but the test collected mocked `read_input` calls by comparing each call's parent with the unresolved temporary-directory path, which collects nothing on macOS where the temp directory sits behind the `/var` → `/private/var` symlink (CI run 45282241475 failed all four macOS legs at that assertion while the answer run itself exited 0); reproduced on Linux with `TMPDIR` pointed through a symlinked directory (failed before, passes after), full strict suite 374 tests green; the descending-order assertion is unchanged | `tests/test_answer.py` |
@@ -112,8 +112,9 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
 9. **Isolation profile** (plan §4): the Linux feasibility gate is recorded in
    [ISOLATION_GATE.md](ISOLATION_GATE.md); step 2 is not implemented. The tested
    native boundary needs writable Codex state and shared host/guest temporary
-   paths. Copilot still needs a completed model response after its account quota
-   permits one; macOS needs the recorded two-candidate evaluation. The gate's
+   paths. Copilot completed the gate on 2026-12-01 (confined calls, a
+   boundary-refused `view` of the canary, and a confined pair to agreement);
+   macOS needs the recorded two-candidate evaluation. The gate's
    limited supported cells do not expand the deployment contract or establish
    provider-only network access.
 
@@ -418,7 +419,7 @@ Evidence is kept outside the repository in `~/duo-evidence/2026-12-01-linux-copi
   response shape (`findings`, `finding_updates`) from both models.
 
 Not covered here: macOS, mixed native/Copilot pairs on Codex 0.168–0.172, the
-section 4 isolation cell, document modes, and `--allow-web` through Copilot.
+section 4 isolation cell (rerun separately the same day; see ISOLATION_GATE.md), document modes, and `--allow-web` through Copilot.
 
 ## macOS native verification (plan §8, 2026-11-28)
 

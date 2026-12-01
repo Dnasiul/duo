@@ -70,6 +70,13 @@
   streams under the final-answer contract. Native Codex 0.168.0, 0.169.1,
   0.170.0, 0.171.0 and 0.172.0, each paired with Claude through Copilot
   1.0.117, passed the inspection smoke and agreed in bounded runs in 3 turns.
+- Isolation gate, Copilot cell (plan §4 step 1, 2026-12-01, docs only;
+  `docs/ISOLATION_GATE.md`): rerun after the quota reset under Linux
+  bubblewrap. Confined authenticated calls completed, Copilot's own `view` tool
+  could not see the outside canary or the escape symlink that it reads
+  unconfined, and a confined Copilot pair agreed. The cell changes from
+  unevaluated to supported for the recorded boundary; no isolation profile is
+  implemented.
 
 ### Fixed
 
@@ -81,7 +88,8 @@
   none unsuccessful or earlier. Previously a later message could replace the
   answer, and a Claude-model tool call whose `toolRequests` field was renamed
   could be accepted as a review. Both recorded Copilot 1.0.95 streams still
-  yield their recorded answers. Not yet exercised live (Copilot quota).
+  yield their recorded answers. Exercised live with Copilot 1.0.117 on
+  2026-12-01 (`docs/STATUS.md`).
 - Version checks parse each CLI's own version line (plan §6, sites 3a, 3b
   and 12): the first line of `--version` output must be exactly
   `codex-cli X.Y.Z`, `X.Y.Z (Claude Code)`, or `GitHub Copilot CLI X.Y.Z`, and
