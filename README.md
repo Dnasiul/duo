@@ -428,7 +428,7 @@ the latest successfully published plan; they never imply agreement.
 | `--claude-max-turns` | 20 | Claude's internal agent turns per invocation |
 | `--claude-max-budget-usd` | Unset | Claude's per-invocation API budget |
 | `--pass-env` | None | Extra environment variable for reviewer CLIs (repeatable) |
-| `--allow-web` | Off | Experimental: reviewers may search and fetch web pages (Copilot: fetch only); see `docs/SECURITY.md` |
+| `--allow-web` | Off | Experimental: reviewers may search and fetch web pages; see `docs/SECURITY.md` |
 | `--max-prompt-bytes` | 524288 (owner-ratified 2026-11-23) | Full assembled UTF-8 prompt ceiling |
 | `--context-file PATH` | none | Repeatable captured context; 64 KiB aggregate |
 | `--max-output-mb` | 32 | MiB per captured CLI output stream (stdout, stderr) |
@@ -505,7 +505,9 @@ read confinement, network denial, or every tool restriction on each run:
   requested with repository confinement (historical GPT read gaps noted above).
   Shell, write, and URL permissions are
   denied. Built-in MCP servers and discovered repository MCP servers are
-  explicitly disabled. Project extension opt-ins, custom provider environment
+  explicitly disabled. With `--allow-web`, `web_fetch` is added and the built-in
+  GitHub MCP server stays on for its `web_search` tool alone (see "Web access"
+  in `docs/SECURITY.md`); the other built-in servers stay disabled. Project extension opt-ins, custom provider environment
   overrides, and auto-update are disabled, and session sharing/control is requested
   off: `--no-remote --no-remote-export` before Copilot 1.0.103,
   `--sync-session=off` from 1.0.103, chosen from the installed CLI's help.

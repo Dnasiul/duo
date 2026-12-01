@@ -18,6 +18,9 @@ from duo.models import AgentError, Config, RunError
 # Recorded from Copilot CLI 1.0.95 (tests/fixtures): narration and tool calls
 # precede the final answer.
 RECORDED = Path(__file__).parent / 'fixtures/copilot-1.0.95/events-gpt-revise.jsonl'
+# Recorded from Copilot CLI 1.0.117 with --allow-web (plan §7.4).
+SEARCH_PROBE = Path(__file__).parent / 'fixtures/copilot-1.0.117/mcp-get-github.txt'
+SEARCH_STREAM = Path(__file__).parent / 'fixtures/copilot-1.0.117/events-gpt-approve-search.jsonl'
 
 
 class CopilotTests(Fixture):
@@ -40,7 +43,9 @@ assert os.environ['GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS'] == 'false'
 if '--version' in sys.argv:
     print('GitHub Copilot CLI 1.0.95.'); sys.exit(0)
 if '--help' in sys.argv:
-    print({' '.join((*copilot.FLAGS, *copilot.LEGACY_SESSION_FLAGS)) + ' --reasoning-effort'!r}); sys.exit(0)
+    print({' '.join((*copilot.FLAGS, *copilot.WEB_FLAGS, *copilot.LEGACY_SESSION_FLAGS)) + ' --reasoning-effort'!r}); sys.exit(0)
+if 'mcp' in sys.argv:
+    print(pathlib.Path({str(SEARCH_PROBE)!r}).read_text(), end=''); sys.exit(0)
 if 'config' in sys.argv:
     print((pathlib.Path(os.environ['COPILOT_HOME']) / 'settings.json').read_text()); sys.exit(0)
 assert sys.argv[sys.argv.index('--output-format') + 1] == 'json'
@@ -368,6 +373,108 @@ else:
                     unlabelled = {k: v for k, v in events[final]['data'].items() if k != 'phase'}
                     self.assertEqual(copilot_reply(self.write_events(
                         'unlabelled.jsonl', edit(final, unlabelled))), answer)
+
+    def test_allow_web_preflight_requires_the_read_only_search_server(self):
+        binary = self.fake("raise AssertionError('Unexpected model call')")
+        config = self.copilot_config(binary, allow_web=True)
+        CLIAdapter(config, self.store).preflight()
+        record = json.loads((self.store.path / 'reviewer-policy.json').read_text())['copilot']
+        self.assertEqual(record['tools'], ['view', 'glob', 'grep', 'web_fetch', 'web_search'])
+        self.assertEqual(record['web_search']['endpoint'],
+                         'https://api.individual.githubcopilot.com/mcp/readonly')
+        self.assertEqual(record['web_search']['allow_rule'], 'github-mcp-server(web_search)')
+        self.assertTrue(record['preflight_checks'].endswith('search server reported on its read-only endpoint'))
+        # A server moved to the read-write endpoint stops the run before any review.
+        path = Path(binary)
+        path.write_text(path.read_text().replace(
+            "read_text(), end=''); sys.exit(0)",
+            "read_text().replace('/mcp/readonly', '/mcp'), end=''); sys.exit(0)"))
+        with self.assertRaisesRegex(RunError, 'read-only endpoint'):
+            CLIAdapter(config, self.store).preflight()
+        # The option the allow rule needs must be advertised.
+        binary = self.fake("raise AssertionError('Unexpected model call')")
+        path = Path(binary)
+        path.write_text(path.read_text().replace('--allow-tool', '--removed-control'))
+        with self.assertRaisesRegex(RunError, '--allow-tool'):
+            CLIAdapter(config, self.store).preflight()
+
+    def test_preflight_without_web_never_probes_the_search_server(self):
+        binary = self.fake("raise AssertionError('Unexpected model call')")
+        path = Path(binary)
+        path.write_text(path.read_text().replace(
+            "if 'mcp' in sys.argv:", "if 'mcp' in sys.argv:\n    raise AssertionError('search server probed')"))
+        CLIAdapter(self.copilot_config(binary), self.store).preflight()
+        record = json.loads((self.store.path / 'reviewer-policy.json').read_text())['copilot']
+        self.assertNotIn('web_search', record)
+
+    def test_search_endpoint_accepts_only_the_read_only_builtin_server(self):
+        text = SEARCH_PROBE.read_text()
+        self.assertTrue(copilot.search_endpoint(text).endswith('/mcp/readonly'))
+        url = 'https://api.individual.githubcopilot.com/mcp/readonly'
+        refused = {
+            'read-write endpoint': text.replace(url, 'https://api.individual.githubcopilot.com/mcp'),
+            'trailing path': text.replace(url, url + '/x'),
+            'query': text.replace(url, url + '?tools=*'),
+            'plain http': text.replace(url, url.replace('https:', 'http:')),
+            'other host': text.replace('api.individual.githubcopilot.com', 'mcp.example.com'),
+            'look-alike host': text.replace('githubcopilot.com', 'githubcopilot.com.example.net'),
+            'disabled': text.replace('Status: Enabled', 'Status: Disabled'),
+            'user server': text.replace('Source: Builtin', 'Source: User'),
+            'local server': text.replace('Type: http', 'Type: local'),
+            'second URL': text.replace('  Tools:', f'  URL: {url}\n  Tools:'),
+            'missing URL': text.replace(f'  URL: {url}\n', ''),
+            'other server': text.replace('github-mcp-server', 'github-mcp-server-2', 1),
+            'empty': '',
+        }
+        for name, value in refused.items():
+            with self.subTest(name), self.assertRaisesRegex(RunError, 'read-only endpoint'):
+                copilot.search_endpoint(value)
+
+    def test_copilot_streams_are_refused_outside_the_mcp_policy(self):
+        events = [json.loads(line) for line in SEARCH_STREAM.read_text().splitlines()]
+        search = next(i for i, e in enumerate(events) if e.get('type') == 'tool.execution_start'
+                      and e['data'].get('mcpServerName'))
+        servers = next(i for i, e in enumerate(events) if e.get('type') == 'session.mcp_servers_loaded')
+        changed = next(i for i, e in enumerate(events) if e.get('type') == 'session.mcp_server_status_changed')
+        self.assertEqual(copilot_reply(self.write_events('search.jsonl', events), search=True)['decision'],
+                         'approve')
+
+        def edited(index, **data):
+            copy = json.loads(json.dumps(events))
+            copy[index]['data'].update(data)
+            return copy
+
+        def inserted(index, event):
+            return [*events[:index], event, *events[index:]]
+
+        connected = [*events[servers]['data']['servers'], {'name': 'WorkIQ', 'status': 'connected'}]
+        cases = {
+            # (events, search)
+            'search tool without --allow-web': (events, False),
+            'other GitHub tool': (edited(search, toolName='get_file_contents', mcpToolName='get_file_contents'), True),
+            'renamed MCP tool': (edited(search, mcpToolName='search_code'), True),
+            'write-capable call': (edited(search, readOnly=False), True),
+            'unmarked call': ([*events[:search], {**events[search], 'data': {
+                k: v for k, v in events[search]['data'].items() if k != 'readOnly'}}, *events[search + 1:]], True),
+            'other server': (edited(search, mcpServerName='other', mcpConfigServerName='other'), True),
+            'workspace server': (edited(search, mcpConfigSource='workspace'), True),
+            'search tool without MCP fields': ([*events[:search], {**events[search], 'data': {
+                k: v for k, v in events[search]['data'].items() if not k.startswith('mcp')}},
+                *events[search + 1:]], True),
+            'another server connected': (edited(servers, servers=connected), True),
+            'unreadable server list': (edited(servers, servers='github-mcp-server'), True),
+            'another server status': (inserted(changed, {'type': 'session.mcp_server_status_changed',
+                                                         'data': {'serverName': 'browser-use', 'status': 'connected'}}), True),
+            'provider search without --allow-web': (inserted(search, {'type': 'assistant.server_tool_progress',
+                                                                      'data': {'kind': 'web_search'}}), False),
+        }
+        for name, (stream, allowed) in cases.items():
+            with self.subTest(name):
+                path = self.write_events('mutated.jsonl', stream)
+                with self.assertRaisesRegex(AgentError, "outside Duo's tool policy") as caught:
+                    copilot_reply(path, search=allowed)
+                self.assertEqual(caught.exception.category, 'configuration')
+                self.assertFalse(caught.exception.retryable)
 
     def test_model_text_on_stdout_never_marks_failure_permanent(self):
         binary = self.fake("print('The plan handles unauthorized access with no authentication bypass')\n"

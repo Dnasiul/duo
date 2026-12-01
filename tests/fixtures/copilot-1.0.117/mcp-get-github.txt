@@ -1,0 +1,11 @@
+github-mcp-server
+  Status: Enabled
+  Type: http
+  URL: https://api.individual.githubcopilot.com/mcp/readonly
+  Headers:
+    X-MCP-Host: ***
+    Copilot-Harness-Id: ***
+    Copilot-Integration-Id: ***
+    X-MCP-Tools: ***
+  Tools: * (all)
+  Source: Builtin

@@ -1,7 +1,7 @@
 """Record sanitized real-CLI output as offline test fixtures.
 
   probes:  run the installed CLIs' production-equivalent probes (version, help,
-           feature/config listings, claude doctor) with preflight's restricted
+           feature/config listings, claude doctor, Copilot's search server) with preflight's restricted
            environments, which can retain permitted authentication variables.
   attempt: copy one audited Duo attempt (stdout/stderr/response) from a
            disposable run with synthetic content.
@@ -225,6 +225,8 @@ def record_probes(args) -> None:
             write(target, "version.txt", version)
             write(target, "help.txt", run([*base, "--help"], env))
             write(target, "config.json", run([*base, "config", "--list", "--json"], env))
+            # As --allow-web preflight does; needs the Copilot token in the environment.
+            write(target, "mcp-get-github.txt", run([*base, "mcp", "get", copilot.SEARCH_SERVER], env))
 
 
 def record_attempt(args) -> None:

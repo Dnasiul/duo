@@ -118,11 +118,11 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    macOS needs the recorded two-candidate evaluation. The gate's
    limited supported cells do not expand the deployment contract or establish
    provider-only network access.
-10. **Copilot search-only GitHub MCP access** (plan §7.4): step 1 found it
-   feasible on Linux with Copilot 1.0.117 on 2026-12-01 ("Copilot search-only
-   GitHub MCP feasibility" below): the read-only endpoint has no write tool and
-   `--available-tools` hid the other read tools. Step 2 (implementation behind
-   `--allow-web`) is not started; macOS is untested.
+10. **Copilot web search through the read-only GitHub MCP server** (plan §7.4):
+   implemented on `main`, unreleased, behind `--allow-web` (step 2, 2026-12-01;
+   "Copilot search-only GitHub MCP feasibility" below). Live on Linux with
+   Copilot 1.0.117 only; macOS is untested, and hiding the server's other read
+   tools is client-enforced, backed by Duo's per-reply stream check.
 
 ## HTML agreement reports (0.5.1, 2026-11-23)
 
@@ -373,8 +373,49 @@ need a preflight that refuses unless `copilot mcp get github-mcp-server` reports
 the `/mcp/readonly` endpoint, a check that the stream's
 `session.mcp_servers_loaded` names only `github-mcp-server` as connected, the
 explicit `--disable-mcp-server` entries for the other built-in servers, and
-fixtures for the tool list and the search events. Not implemented; Copilot web
-access remains fetch-only and built-in MCP disabled.
+fixtures for the tool list and the search events.
+
+### Step 2: implementation and live run (2026-12-01)
+
+With `--allow-web`, Duo's Copilot argv adds `web_search` to `--available-tools`,
+`--allow-tool 'github-mcp-server(web_search)'`, and `--disable-mcp-server` for
+`githubiq`, `WorkIQ`, `browser-use` and `github-copilot-browser`, and no longer
+passes `--disable-builtin-mcps` (`src/duo/copilot.py`). It never passes a GitHub
+MCP tool or toolset option. Without `--allow-web` the argv is unchanged.
+`--disable-builtin-mcps` cannot be combined with `--enable-mcp-server
+github-mcp-server` as an allowlist: `copilot mcp get` still reported the server
+disabled with both. Preflight runs `copilot mcp get github-mcp-server` in the
+review environment and refuses unless it reports an enabled built-in HTTP server
+at `https://*.githubcopilot.com/mcp/readonly` (`search_endpoint`); the endpoint
+is recorded under `copilot.web_search` in `reviewer-policy.json`. Every Copilot
+reply is checked against the MCP policy (`copilot_policy_event` in
+`src/duo/adapters.py`): another MCP server not disabled, an MCP tool call other
+than a read-only built-in `web_search`, any MCP server or tool without
+`--allow-web`, or a provider-side `assistant.server_tool_*` event without
+`--allow-web` refuses the reply as a `configuration` failure, without retry.
+Five tests were added (533 in all) and the recorder test now expects the `mcp`
+probe; with the stream check patched out 14 of 20 targeted tests fail, and with
+the endpoint check patched out both of its tests fail. New fixtures in
+`tests/fixtures/copilot-1.0.117/`: `mcp-get-github.txt` and the
+`events-gpt-approve-search` and `events-claude-approve-search` streams from the
+run below. `docs/PARSING_INVENTORY.md` adds sites 16 and 17.
+
+Live run (uncommitted working tree on `144fd56`, Duo installed editable): both
+reviewers through Copilot 1.0.117 with `--allow-web` (`gpt-6-luna` in the Codex
+role, `claude-sonnet-5.5` in the Claude role, default effort), task "Plan adding
+latest_python() to versions.py … Use web search to find the current release and
+cite the source URL", `--max-turns 4 --max-attempts 2`. `run-ssdonxdn` agreed in
+3 turns / 3 attempts; preflight recorded the read-only endpoint. In every
+attempt `github-mcp-server` was the only connected server (`githubiq`,
+`WorkIQ`, `browser-use`, `github-copilot-browser` disabled) and no
+`assistant.server_tool_*` event occurred. Both GPT attempts called `web_search`
+once (`readOnly: true`, built-in source) and also used `web_fetch`, `view` and
+`glob` (the second also `rg`); the Claude attempt used `web_fetch` and `glob` and made no search
+call, so Claude's `web_search` evidence is probe p6 above. Each attempt's stream
+passes the new check with `--allow-web` and is refused as `configuration`
+without it. The final plan cites `https://www.python.org/downloads/source/` for
+3.15.2; `versions.py` was unchanged and only `plan.md` was created. Evidence:
+`~/sim/Tests/DUO/duo-evidence/2026-12-01-linux-copilot-web-search/`.
 
 ## Codex 0.168.0 to 0.172.0 with a Copilot reviewer (Linux, 2026-12-01)
 

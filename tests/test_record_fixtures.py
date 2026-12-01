@@ -164,8 +164,9 @@ class RecordFixtureTests(unittest.TestCase):
             self.recorder.record_probes(self.args("copilot"))
         builder.assert_called_once()
         self.managed.assert_not_called()
+        # mcp: the search server as --allow-web preflight reads it (plan §7.4).
         self.assertEqual([probe for _, probe, _ in self.captures],
-                         ["--version", "--help", "config"])
+                         ["--version", "--help", "config", "mcp"])
         for cli, probe, names in self.captures:
             with self.subTest(probe=probe):
                 self.assertEqual(cli, "copilot")

@@ -11,6 +11,20 @@
 
 ### Added
 
+- With `--allow-web`, Copilot reviewers can search the web (plan §7.4 step 2).
+  The built-in GitHub MCP server stays on at its default read-only endpoint and
+  only its `web_search` tool is offered and allowed
+  (`--allow-tool 'github-mcp-server(web_search)'`); Duo selects no GitHub MCP
+  tool or toolset, which would move the server to its read-write endpoint, and
+  disables the other built-in servers by name. Preflight refuses unless
+  `copilot mcp get github-mcp-server` reports the read-only endpoint, recorded
+  in `reviewer-policy.json`. Every Copilot reply is refused as a configuration
+  failure, without retry, if its stream shows an MCP tool call other than a
+  read-only built-in `web_search`, an MCP server other than the search server
+  that is not disabled, or, without `--allow-web`, any MCP server or tool or a
+  provider-side web search. Without `--allow-web` Copilot's argv is unchanged.
+  Verified live on Linux with Copilot 1.0.117 (`docs/STATUS.md`); new 1.0.117
+  fixtures record the server probe and two search-enabled streams.
 - Copilot search-only GitHub MCP feasibility (plan §7.4 step 1, 2026-12-01,
   Linux, docs only; `docs/STATUS.md`): with Copilot CLI 1.0.117, any GitHub MCP
   tool selection switches the built-in server to its read-write endpoint, so a

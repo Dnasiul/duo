@@ -35,10 +35,12 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 | 13. `verify_controls` Codex `mcp list --json` must decode to `[]` | SAFE REFUSAL |
 | 14. Copilot `config --list --json` effective-settings equality check | SAFE REFUSAL |
 | 15. Claude local `remote-settings.json` cache must equal `{}` | SAFE REFUSAL |
+| 16. Copilot `mcp get github-mcp-server` read-only endpoint check (`--allow-web`) | SAFE REFUSAL |
+| 17. `copilot_policy_event` MCP server and tool-call checks | SAFE REFUSAL |
 
 ## 1) `preferences_domain_absent`
 
-- **Location:** `src/duo/policy.py:165-173`; used by native Claude and Copilot source checks (`src/duo/policy.py:209`, `src/duo/copilot.py:76`).
+- **Location:** `src/duo/policy.py:165-173`; used by native Claude and Copilot source checks (`src/duo/policy.py:209`, `src/duo/copilot.py:88`).
 - **Parsing dependency:** regex over `defaults read` stderr plus required return code `1`.
 - **Provenance:** wording pinned in `tests/test_policy.py:307` and `tests/test_copilot.py:379` (`test_mac_preferences_must_be_absent` in both domains). **OS:** macOS by command semantics.
 - **Fallback:** non-match/non-`1` result refuses with `RunError`.
@@ -56,7 +58,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ### 3a) Native preflight call site
 
-- **Location:** parser `parse_version`, `src/duo/policy.py:126-149`, with `VERSION_LINES`; range check `verify_version`, `152-162`; native call site `src/duo/adapters.py:505-509`.
+- **Location:** parser `parse_version`, `src/duo/policy.py:126-149`, with `VERSION_LINES`; range check `verify_version`, `152-162`; native call site `src/duo/adapters.py:549-553`.
 - **Parsing dependency:** the first non-empty line of `--version` output must be, in full, the CLI's own version line: `codex-cli X.Y.Z`, `X.Y.Z (Claude Code)`, or `GitHub Copilot CLI X.Y.Z` with an optional trailing period. Any other `X.Y.Z` anywhere in the output must equal that version.
 - **Provenance:** tested ranges in `src/duo/policy.py:114-118`; fixture `version.txt` probes across codex/claude/copilot, and live Codex 0.172.0, Claude Code 2.1.332 and Copilot CLI 1.0.116 output (`tests/test_policy.py`, `test_version_parser_requires_each_clis_own_format`). **OS:** Linux for the `claude-2.1.330` probes and the live output, macOS for `claude-2.1.296`; not recorded for the rest.
 - **Consequence chain (historical):** a wrong semver match could return `"tested"` and suppress `untested_cli` recording after preflight acceptance. 0.8.1 refused output with more than one distinct triple; a single triple that was not the CLI's own version, or a second triple beyond the first 200 characters, was still accepted.
@@ -67,7 +69,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ### 3b) Copilot first-line selection before `verify_version`
 
-- **Location:** `src/duo/copilot.py:216-219`.
+- **Location:** `src/duo/copilot.py:259-262`.
 - **Parsing dependency:** the full stripped `--version` output is verified (site 3a); its first line, the anchored version line, is the recorded version string.
 - **Provenance:** `tests/fixtures/copilot-1.0.95/version.txt`, `tests/fixtures/copilot-1.0.105/version.txt`, `tests/fixtures/copilot-1.0.116/version.txt`. **OS:** Linux for 1.0.116; not recorded for the others.
 - **Consequence chain (historical):** first-line-only parsing could accept a different in-range semver from banner/update text while the installed version was elsewhere in output.
@@ -81,7 +83,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 - **Location:** `src/duo/policy.py:260-262`.
 - **Parsing dependency:** required flags are checked via substring presence in `exec --help`.
 - **Provenance:** `tests/fixtures/codex-*/exec-help.txt`; fixture replay in `tests/test_fixtures.py`. **OS:** not recorded for these help files.
-- **Consequence chain:** false match requires stale prose mention after option removal. Duo then passes the removed runtime option (`src/duo/adapters.py:564-576`), the CLI rejects it and exits non-zero, and `validate_payload` is never reached. Before current `plan.md` §6 step 4, `classify_failure` made that permanent only while the text still said `"unknown option"`/`"unexpected argument"`; other wording was retried up to `max_attempts`.
+- **Consequence chain:** false match requires stale prose mention after option removal. Duo then passes the removed runtime option (`src/duo/adapters.py:608-620`), the CLI rejects it and exits non-zero, and `validate_payload` is never reached. Before current `plan.md` §6 step 4, `classify_failure` made that permanent only while the text still said `"unknown option"`/`"unexpected argument"`; other wording was retried up to `max_attempts`.
 - **Remediation (current §6 step 4):** Codex's argument parser exits `2` before emitting any JSONL event (measured with codex-cli 0.172.0 on Linux: `codex exec --duo-bogus-option` exits 2 with empty stdout). `codex_usage_error` (`adapters.py:414-422`) treats exactly that as an `option` failure, permanent whatever the wording (`test_codex_usage_error_is_permanent_whatever_its_wording`). The rejection is recorded in `codex-0.172.0/rejection-unknown-option.json` (exit 2, empty stdout, `error: unexpected argument … found`) and replays as `option` both as recorded and reworded (`tests/test_fixtures.py`, `test_recorded_unknown_option_rejections_are_not_retried`, `test_recorded_failures_with_shifted_or_unknown_wording`). Exit 2 after any event, or exit 1, still goes to wording. No model call is made before the rejection.
 - **Excluded behavioral risk:** a hidden alias that still accepts/ignores a removed flag would be a CLI enforcement change, outside wording-classification scope; advertised-option checks cannot generally detect that (`policy.py:244-247`).
 - **Classification:** **SAFE REFUSAL** (was RETRY/COST CHANGE).
@@ -121,7 +123,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ### 5a) `options()` extraction + required-option checks
 
-- **Location:** `src/duo/copilot.py:22-25`, `32-34`, `220-228`.
+- **Location:** `src/duo/copilot.py:23-26`, `32-34`, `220-228`.
 - **Parsing dependency:** `options()` uses regex token extraction from help and is reused for required `FLAGS`, `--allow-all-urls`, and `--reasoning-effort`.
 - **Provenance:** `tests/fixtures/copilot-1.0.95/help.txt`, `tests/fixtures/copilot-1.0.105/help.txt`, `tests/test_fixtures.py:98`, `tests/test_copilot.py:270`. **OS:** not recorded.
 - **Consequence chain:** `--no-auto-update` is passed on every Copilot probe (`copilot.py:208`), so its removal fails at preflight probe. Other stale-prose false matches follow the same late-failure path as 4a/4c when review argv includes removed options (`copilot.py:179-190`, with `--reasoning-effort` at `189-190`) and runtime rejects them.
@@ -132,7 +134,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ### 5b) `session_flags()` legacy-vs-`--sync-session`
 
-- **Location:** selector `src/duo/copilot.py:37-44`; consumed by preflight and command assembly (`224`, `185`).
+- **Location:** selector `src/duo/copilot.py:49-56`; consumed by preflight and command assembly (`224`, `185`).
 - **Parsing dependency:** if help lists both legacy names, they are preferred over `--sync-session`.
 - **Provenance:** fixtures `copilot-1.0.95` and `copilot-1.0.105`; migration context in `docs/STATUS.md` (1.0.103 change).
 - **OS:** not recorded.
@@ -141,7 +143,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ## 6) `classify_failure` (structured fields, wording fallback, retry table)
 
-- **Location:** `src/duo/adapters.py:336-422` (`FAILURE_WORDING`, `CLAUDE_SUBTYPES`, `claude_failure`, `classify_failure`, `codex_usage_error`); callers at `655`, `696`, `701`; retry table `FAILURE_ATTEMPTS`, `src/duo/models.py:76-97`, applied by the retry loop `src/duo/workflow.py:210-217`.
+- **Location:** `src/duo/adapters.py:380-466` (`FAILURE_WORDING`, `CLAUDE_SUBTYPES`, `claude_failure`, `classify_failure`, `codex_usage_error`); callers at `655`, `696`, `701`; retry table `FAILURE_ATTEMPTS`, `src/duo/models.py:76-97`, applied by the retry loop `src/duo/workflow.py:210-217`.
 - **Parsing dependency (since current `plan.md` §6 step 4):** each failure gets a category, and only `FAILURE_ATTEMPTS` decides how many attempts a category may use in one turn: `reply`, `transient` and `timeout` up to `max_attempts`; `stream` (output not in a recorded format, sites 9 and 10) two; `authentication`, `model`, `option`, `configuration`, `request`, `limit`, `local` and `permanent` one. A structured decision takes precedence: a Claude result envelope's `subtype` (`error_max_turns`, `error_max_budget_usd`) or `api_error_status` with `is_error: true` (401/403 authentication, 404 model, 408/409/425/429/5xx transient, other 4xx request), and Codex's usage-error exit (site 4a). Otherwise lowercase fragments in `FAILURE_WORDING` choose the category, and unmatched text is `transient`. `attempt_failed` events record the category.
 - **Provenance:** `claude-2.1.296/result-unrecognized-model.json` (`api_error_status: 404`, subtype `success`, `is_error: true`) and `claude-2.1.330/events-maxturns.jsonl` (subtype `error_max_turns`) decide structurally (`tests/test_fixtures.py`, `test_claude_unrecognized_model`); other statuses follow HTTP semantics and are unit-tested (`test_structured_claude_fields_decide_before_wording`), without recordings. Current §6 step 5 replays the recorded Copilot model-unavailable and authentication messages, Claude's unrecognized-model stderr and its option rejection with three shifts (a preceding warning line, upper case, trailing detail); each keeps its category. Reworded, each falls back to `transient` with the generic message, which pins this site's residual. The Claude envelope's 404 still decides `model` with its `result` text replaced, and Codex's exit 2 still decides `option` with its stderr replaced (`test_recorded_failures_with_shifted_or_unknown_wording`). **OS:** Linux for `claude-2.1.330` and the Codex usage-error measurement; macOS for `claude-2.1.296`.
 - **Consequence chain:** for Codex and Copilot runtime errors no structured field is recorded, so wording still decides; a reworded permanent error falls through to `transient` and is retried up to `max_attempts`. A wrongly structured Claude field can only change the retry count, never accept a review.
@@ -151,28 +153,28 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ### 7a) `codex_error_text`
 
-- **Location:** `src/duo/adapters.py:315-333`.
+- **Location:** `src/duo/adapters.py:359-377`.
 - **Parsing dependency:** JSONL event filtering on `turn.failed` and `error`; `"Reconnecting..."` messages are intentionally skipped.
 - **Provenance:** codex event fixtures plus reconnect tests. **OS:** Linux for the Codex 0.164.0-0.166.0 streams, macOS for 0.167.0; not recorded for 0.162.1/0.163.0.
 - **Classification:** **RETRY/COST CHANGE**.
 
 ### 7b) `claude_error_text`
 
-- **Location:** `src/duo/adapters.py:219-226`; structured decision `claude_failure` (`372-391`).
+- **Location:** `src/duo/adapters.py:263-270`; structured decision `claude_failure` (`372-391`).
 - **Parsing dependency:** structured envelope fields (`subtype`, optional `result` when `is_error`). Since current §6 step 4, `subtype` and `api_error_status` decide before the text (site 6); `result` text is only the fallback.
 - **Provenance:** claude result fixtures/tests. **OS:** Linux for the `claude-2.1.330` fixtures; macOS for the `claude-2.1.296` envelopes.
 - **Classification:** **RETRY/COST CHANGE**.
 
 ### 7c) `claude_stream_error_text`
 
-- **Location:** `src/duo/adapters.py:304-312` (`claude_tail_results`, `claude_stream_error_text`).
+- **Location:** `src/duo/adapters.py:348-356` (`claude_tail_results`, `claude_stream_error_text`).
 - **Parsing dependency:** tail scan for `type == "result"` events then delegation to `claude_error_text`. When the stream itself is invalid and the CLI exits non-zero, the last tail result's structured fields still decide first (`test_claude_failure_without_a_valid_stream_uses_its_last_result`).
 - **Provenance:** claude stream fixtures/tests. **OS:** Linux for the `claude-2.1.330` fixtures; not recorded for earlier ones.
 - **Classification:** **RETRY/COST CHANGE**.
 
 ## 8) `retry_delay` regex and consumption/cap
 
-- **Location:** parser `src/duo/adapters.py:432-449`; consumer `classify_failure` (`410`); cap handling in `src/duo/models.py:136-137` and retry loop `src/duo/workflow.py:221-226`.
+- **Location:** parser `src/duo/adapters.py:476-493`; consumer `classify_failure` (`410`); cap handling in `src/duo/models.py:136-137` and retry loop `src/duo/workflow.py:221-226`.
 - **Parsing dependency:** free-text regex for retry-after phrases and units. Applied only to the `transient` category (site 6), including Claude's structured 429 and 5xx statuses; a permanent category never waits.
 - **Provenance:** unit tests plus timeout fixtures `tests/fixtures/claude-2.1.330/events-timeout-noweb.jsonl` and `events-timeout-web.jsonl`.
 - **OS:** Linux (`claude-2.1.330` fixture set).
@@ -182,7 +184,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ## 9) `copilot_reply` event-stream extraction
 
-- **Location:** `src/duo/adapters.py:114-208` (`copilot_final_candidate`, `copilot_recorded_message`, `COPILOT_PHASES`, `COPILOT_ACTIVITY`, `copilot_reply`).
+- **Location:** `src/duo/adapters.py:114-252` (`copilot_final_candidate`, `copilot_recorded_message`, `COPILOT_PHASES`, `COPILOT_ACTIVITY`, `copilot_reply`).
 - **Parsing dependency (since plan §6 step 1):** the answer is the **last** `assistant.message` event; it must be the stream's only final candidate (non-empty string `content`, a `toolRequests` field that is present and equal to `[]`, and `phase` absent or `"final_answer"`); if any message in the stream carries a `phase`, the answer must be `"final_answer"`; no `assistant.message`, `assistant.turn_start`, `user.message`, or `tool.*` event may follow it; at least one `result` event must follow it, every `result` event must have integer `exitCode == 0`, and none may precede it. Since current §6 step 4, every `assistant.message` must first be in the recorded format (an object with string `content`, a list `toolRequests`, and `phase` absent, `"commentary"` or `"final_answer"`), and the stream must contain at least one.
 - **Provenance:** both `copilot-1.0.95` event fixtures replay to their recorded answers (`tests/test_fixtures.py`, `test_copilot_event_streams`): `events-claude-approve.jsonl` has no `phase` field, and `events-gpt-revise.jsonl` marks its answer `phase: "final_answer"` after a commentary message with tool requests. Refusal cases are mutations of those recordings (`tests/test_copilot.py`, `test_copilot_final_answer_contract_refusals`). The contract ran live with Copilot 1.0.117 on Linux on 2026-12-01 (`docs/STATUS.md`), and three of those streams are recorded in `copilot-1.0.117` (`gpt-6-luna` revise and approve, `claude-sonnet-5.5` approve). They replay to their answers, and the core mutations refuse with the same messages and categories (`test_copilot_1_0_117_streams_keep_the_final_answer_contract`). In 1.0.117 GPT tool-calling messages carry no `phase` (1.0.95 sent `"commentary"`), so the answer is the stream's only phased message; stripped of that label, the stream reads as unphased, like a Claude stream, and the genuine last answer is still the one accepted. The phase rule therefore adds no separation on 1.0.117 GPT streams; the guarantee rests on the last-message, `toolRequests: []` and activity checks below. **OS:** Linux only. No event fixture exists for Copilot 1.0.105 to 1.0.116.
 - **Former consequence chain:** a rename of the `toolRequests` or `phase` key or value made a non-final message qualify, and it was accepted when (a) it appeared after the true final answer, or (b) no final answer existed, the CLI exited `0`, and the message was schema-valid. A Claude-model stream (no `phase`) whose tool-calling message lost its `toolRequests` field and carried a schema-valid review was accepted by the 0.8.x parser; the regression test demonstrates it.
@@ -194,7 +196,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 
 ## 10) `claude_result` terminal-envelope checks
 
-- **Location:** `src/duo/adapters.py:257-301`, consumed at `683-703`.
+- **Location:** `src/duo/adapters.py:301-345`, consumed at `683-703`.
 - **Parsing dependency:** structured stream validation requires exactly one terminal `result`, no trailing events, and typed `subtype`/`is_error` envelope before success acceptance. Since current §6 step 4 these failures, including a line that is not JSON, are the `stream` category (one retry); an invalid `structured_output` stays `reply`.
 - **Provenance:** claude stream fixtures and `tests/test_claude_stream.py`. **OS:** Linux for the `claude-2.1.330` fixtures; macOS for the `claude-2.1.296` envelopes.
 - **Classification:** **SAFE REFUSAL**.
@@ -238,7 +240,7 @@ Since current `plan.md` §6 step 2, each CLI is compared with the latest **revie
 
 ## 14) Copilot effective-settings JSON equality check
 
-- **Location:** `src/duo/copilot.py:230-235`.
+- **Location:** `src/duo/copilot.py:273-278`.
 - **Parsing dependency:** `config --list --json` must decode to `dict` and every key in `SETTINGS` must match exact expected value.
 - **Provenance:** `tests/fixtures/copilot-1.0.95/config.json` and `tests/fixtures/copilot-1.0.105/config.json` (both equal `SETTINGS`), replay in `tests/test_fixtures.py:98`. **OS:** not recorded.
 - **Fallback:** invalid JSON/shape/value mismatch refuses.
@@ -252,6 +254,22 @@ Since current `plan.md` §6 step 2, each CLI is compared with the latest **revie
 - **Provenance:** behavior pinned by `tests/test_policy.py:297` (`test_managed_files_and_unreadable_policy_rejected`). **OS:** file format is platform-agnostic; fixture OS not recorded.
 - **Fallback:** unreadable/non-empty/non-object refuses.
 - **Classification:** **SAFE REFUSAL**.
+
+## 16) Copilot search-server endpoint check
+
+- **Location:** `src/duo/copilot.py:184-210` (`search_endpoint`), run by Copilot preflight only with `--allow-web` (plan §7.4 step 2, added 2026-12-01).
+- **Parsing dependency:** the text layout of `copilot mcp get github-mcp-server`: the server name on the first line, then once-indented `Key: value` fields; `Status`, `Type`, `URL` and `Source` must each appear exactly once (twice-indented header lines are ignored).
+- **Provenance:** recorded in `tests/fixtures/copilot-1.0.117/mcp-get-github.txt` (Linux); `test_copilot_search_server_probe` and `test_search_endpoint_accepts_only_the_read_only_builtin_server` pin the accepted form and thirteen refused variants.
+- **Fallback:** any other layout, a missing or repeated field, a disabled, non-built-in or non-HTTP server, or a URL that is not `https://*.githubcopilot.com/mcp/readonly` without a query refuses with `RunError` before any model call.
+- **Classification:** **SAFE REFUSAL**. A layout change stops `--allow-web` runs through Copilot; runs without `--allow-web` never run the probe.
+
+## 17) Copilot stream MCP policy checks
+
+- **Location:** `src/duo/adapters.py:148-177` (`copilot_policy_event`), applied to every event `copilot_reply` reads (added 2026-12-01).
+- **Parsing dependency:** event types `session.mcp_servers_loaded` (`servers[].name/status/source`), `session.mcp_server_status_changed` (`serverName`, `status`), `tool.execution_start` (`toolName`, `mcpServerName`, `mcpConfigServerName`, `mcpToolName`, `mcpConfigSource`, `readOnly`) and the `assistant.server_tool` prefix.
+- **Provenance:** the 1.0.117 streams in `tests/fixtures/copilot-1.0.117/` (`events-*-search.jsonl` with `--allow-web`, the others without; Linux); `test_copilot_streams_are_refused_outside_the_mcp_policy` refuses twelve mutations.
+- **Fallback:** a non-disabled server other than the built-in search server, an unreadable server list, an MCP tool call other than a read-only built-in `web_search`, or a provider-side search event without `--allow-web` refuses the reply as a `configuration` failure (no retry).
+- **Classification:** **SAFE REFUSAL** for the recorded fields. **Residual:** the server list event is not required, and a tool call is recognized as MCP only by these field names or the `web_search` tool name; if Copilot renamed all of them, an MCP call would pass this check, leaving the client's `--available-tools` list and, for writes, the read-only endpoint.
 
 ## Considered and excluded
 

@@ -48,6 +48,9 @@ class WebTests(Fixture):
         self.assertEqual(values(via, '--available-tools'), ['view', 'glob', 'grep'])
         self.assertEqual(values(via, '--deny-tool'), ['write', 'shell', 'url'])
         self.assertNotIn('--allow-all-urls', via)
+        self.assertIn('--disable-builtin-mcps', via)
+        self.assertNotIn('--allow-tool', via)
+        self.assertFalse([a for a in via if a.startswith('--disable-mcp-server')])
         self.assertIs(instructions(), INSTRUCTIONS)
         self.assertNotIn(WEB[:40], build_prompt(initial_state('Task', '', '', self.config)))
 
@@ -64,11 +67,18 @@ class WebTests(Fixture):
         self.assertEqual(claude[claude.index('--tools') + 1], 'Read,Glob,Grep,WebSearch,WebFetch')
         self.assertEqual(claude[claude.index('--allowedTools') + 1], 'Read,Glob,Grep,WebSearch,WebFetch')
         self.assertIn('--restricted', claude)
-        self.assertEqual(values(via, '--available-tools'), ['view', 'glob', 'grep', 'web_fetch'])
+        self.assertEqual(values(via, '--available-tools'), ['view', 'glob', 'grep', 'web_fetch', 'web_search'])
         self.assertEqual(values(via, '--deny-tool'), ['write', 'shell'])
         self.assertIn('--allow-all-urls', via)
-        self.assertIn('--disable-builtin-mcps', via)
-        self.assertNotIn('--allow-all-tools', via)
+        # Web search is the built-in GitHub MCP server's web_search tool alone
+        # (plan §7.4): that server stays on, at its default read-only endpoint.
+        self.assertEqual(values(via, '--allow-tool'), ['github-mcp-server(web_search)'])
+        self.assertNotIn('--disable-builtin-mcps', via)
+        self.assertEqual([a for a in via if a.startswith('--disable-mcp-server')],
+                         [f'--disable-mcp-server={name}' for name in copilot.OTHER_BUILTIN_SERVERS])
+        for option in ('--add-github-mcp-tool', '--add-github-mcp-toolset', '--enable-all-github-mcp-tools',
+                       '--enable-mcp-server', '--additional-mcp-config', '--allow-all-tools', '--allow-all'):
+            self.assertFalse([a for a in via if a.split('=')[0] == option], option)
 
     def test_prompt_states_the_web_rules_in_every_mode(self):
         config = replace(self.config, allow_web=True)

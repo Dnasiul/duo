@@ -240,8 +240,11 @@ sys.exit({code})
         # GPT models mark the answer phase "final_answer"; Claude models omit phase.
         # 1.0.95 tagged GPT tool-calling messages "commentary"; 1.0.117 sends them
         # without a phase, and its Claude streams also call tools before answering.
+        # "-search" streams ran with --allow-web: the built-in GitHub MCP server
+        # connected and GPT called its web_search tool (plan §7.4).
         streams = {"copilot-1.0.95": ("gpt-revise", "claude-approve"),
-                   "copilot-1.0.117": ("gpt-revise", "gpt-approve", "claude-approve")}
+                   "copilot-1.0.117": ("gpt-revise", "gpt-approve", "claude-approve",
+                                       "gpt-approve-search", "claude-approve-search")}
         found = {d.name: tuple(sorted(p.stem.removeprefix("events-") for p in d.glob("events-*.jsonl")))
                  for d in FIXTURES.glob("copilot-*") if any(d.glob("events-*.jsonl"))}
         self.assertEqual(found, {k: tuple(sorted(v)) for k, v in streams.items()})
@@ -265,10 +268,31 @@ sys.exit({code})
                     if version == "copilot-1.0.117":
                         self.assertTrue(all("phase" not in m for m in messages[:-1]))
                         self.assertGreater(len(messages), 1)
-                    review = copilot_reply(capture)
+                    search = name.endswith("-search")
+                    review = copilot_reply(capture, search=search)
+                    if search:
+                        # Without --allow-web the connected search server is refused.
+                        with self.assertRaises(AgentError) as caught:
+                            copilot_reply(capture)
+                        self.assertEqual(caught.exception.category, "configuration")
                     self.assertEqual(review, json.loads(answers[0]["content"]))
                     self.assertEqual(review["decision"], name.split("-")[1])
                     validate_review(review, "# Plan\n")
+
+    def test_copilot_search_server_probe(self):
+        # `copilot mcp get github-mcp-server` as --allow-web preflight runs it.
+        text = (FIXTURES / "copilot-1.0.117" / "mcp-get-github.txt").read_text()
+        self.assertEqual(copilot.search_endpoint(text),
+                         "https://api.individual.githubcopilot.com/mcp/readonly")
+        events = [json.loads(line) for line in
+                  (FIXTURES / "copilot-1.0.117" / "events-gpt-approve-search.jsonl").read_text().splitlines()]
+        calls = [e["data"] for e in events if e.get("type") == "tool.execution_start"
+                 and "mcpServerName" in e["data"]]
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertEqual((call["toolName"], call["mcpToolName"], call["mcpServerName"],
+                              call["mcpConfigSource"], call["readOnly"]),
+                             ("web_search", "web_search", "github-mcp-server", "builtin", True))
 
     def test_copilot_errors(self):
         cases = (("stderr-model-unavailable.txt", "gpt-5-4", "unavailable in the selected CLI: gpt-5-4"),

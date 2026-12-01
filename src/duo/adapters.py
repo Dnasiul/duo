@@ -137,9 +137,47 @@ def copilot_recorded_message(data: object) -> bool:
 COPILOT_PHASES = (None, "commentary", "final_answer")
 # Events that mean the agent kept working; none may follow the final answer.
 COPILOT_ACTIVITY = ("assistant.message", "assistant.turn_start", "user.message")
+COPILOT_MCP_FIELDS = ("mcpServerName", "mcpConfigServerName", "mcpToolName", "mcpConfigSource")
 
 
-def copilot_reply(path: Path) -> object:
+def short(value: object) -> str:
+    """A stream value quoted in an error message; tool names come from the model."""
+    return repr(str(value)[:60])
+
+
+def copilot_policy_event(kind: object, data: object, search: bool) -> str | None:
+    """Why an event shows Copilot outside Duo's MCP policy, or None.
+
+    Only the search server may run, and only with --allow-web; its one tool is
+    web_search, marked read-only. Provider-side web search counts as web access.
+    """
+    if not isinstance(data, dict):
+        data = {}
+    if kind == "session.mcp_servers_loaded":
+        servers = data.get("servers")
+        if not isinstance(servers, list) or not all(isinstance(s, dict) for s in servers):
+            return "an unreadable MCP server list"
+        for server in servers:
+            allowed = search and server.get("name") == copilot.SEARCH_SERVER and server.get("source") == "builtin"
+            if server.get("status") != "disabled" and not allowed:
+                return f"MCP server {short(server.get('name'))} {short(server.get('status'))}"
+    elif kind == "session.mcp_server_status_changed":
+        if data.get("status") != "disabled" and not (search and data.get("serverName") == copilot.SEARCH_SERVER):
+            return f"MCP server {short(data.get('serverName'))} {short(data.get('status'))}"
+    elif kind == "tool.execution_start":
+        mcp = any(key in data for key in COPILOT_MCP_FIELDS) or data.get("toolName") == copilot.SEARCH_TOOL
+        if mcp and not (search and data.get("toolName") == copilot.SEARCH_TOOL
+                        and data.get("mcpToolName") == copilot.SEARCH_TOOL
+                        and data.get("mcpServerName") == copilot.SEARCH_SERVER
+                        and data.get("mcpConfigServerName") == copilot.SEARCH_SERVER
+                        and data.get("mcpConfigSource") == "builtin" and data.get("readOnly") is True):
+            return f"MCP tool call {short(data.get('toolName'))}"
+    elif isinstance(kind, str) and kind.startswith("assistant.server_tool") and not search:
+        return "provider-side web search"
+    return None
+
+
+def copilot_reply(path: Path, *, search: bool = False) -> object:
     """The final assistant answer from Copilot's JSONL event stream.
 
     Text output is wrapped for a terminal, which breaks JSON strings, and mixes
@@ -147,6 +185,8 @@ def copilot_reply(path: Path) -> object:
     The answer is the last assistant message, it must be the only final
     candidate, no agent activity may follow it, and a successful terminal
     `result` event must come after it. Tool output is never a candidate.
+    Any event outside Duo's MCP policy (`copilot_policy_event`, with `search`
+    for --allow-web) refuses the reply as a configuration failure.
     """
     messages = []  # (index, data) for every assistant.message, in order
     activity = []  # indexes of events that show further agent work
@@ -165,6 +205,10 @@ def copilot_reply(path: Path) -> object:
                 if not isinstance(event, dict):
                     continue
                 kind = event.get("type")
+                violation = copilot_policy_event(kind, event.get("data"), search)
+                if violation:
+                    raise AgentError(f"Copilot ran outside Duo's tool policy: {violation}",
+                                     category="configuration")
                 if kind == "result":
                     exit_code = event.get("exitCode")
                     results.append((index, isinstance(exit_code, int)
@@ -654,7 +698,7 @@ class CLIAdapter:
                     structured = ("option", OPTION_REJECTED)
             raise classify_failure(diagnostic, spec.model, structured=structured)
         if backend == "copilot":
-            return validate_payload(copilot_reply(stdout))
+            return validate_payload(copilot_reply(stdout, search=self.config.allow_web))
         if spec.kind == "codex":
             return validate_payload(read_json(directory / "response.json"))
 
