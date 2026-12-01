@@ -74,7 +74,8 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    0.167.x was validated on macOS on 2026-11-10 (below); live Linux
    verification pending. 0.168.x to 0.172.x were validated on Linux on
    2026-11-26 and on macOS on 2026-11-28, both with native pairs only (below),
-   and released in 0.8.3; Copilot pairs remain pending.
+   and released in 0.8.3. On Linux, each also agreed paired with Claude through
+   Copilot 1.0.117 on 2026-12-01 (below); Copilot pairs on macOS remain pending.
 4. **Copilot CLI 1.0.103+** (`--sync-session`): validated on Linux with 1.0.105
    on 2026-10-28 (below), with 1.0.114 on 2026-11-23 (below), and with 1.0.117
    on 2026-12-01 ("Copilot live verification after the quota reset"); live
@@ -315,6 +316,45 @@ The deterministic Codex write-denial results below remain historical evidence:
 Linux x86-64 0.164.0, 0.165.0, 0.166.0; macOS 27.2 arm64 0.167.0. The separate
 0.164.0 model-directed write attempt remains inconclusive. Open items 5–7 retain
 the missing confinement, authenticated-policy/network, and audit evidence.
+
+## Codex 0.168.0 to 0.172.0 with a Copilot reviewer (Linux, 2026-12-01)
+
+Linux x86-64 (Ubuntu 22.04.5), Duo at `ef8e619`; codex-cli 0.168.0, 0.169.1,
+0.170.0 and 0.171.0 from the scratch npm installs of 2026-11-26 and 0.172.0
+installed by Codex's own update; GitHub Copilot CLI 1.0.117. Pair: native Codex
+`gpt-6-astra` (default effort) with Claude through Copilot
+(`claude-sonnet-5.5`). Versions ran one at a time. 30 model calls: 17 native
+Codex, 13 Copilot. Evidence is kept outside the repository in
+`~/duo-evidence/2026-12-01-linux-codex-copilot-pairs/`. The version probes,
+`exec --help` comparisons and deterministic write-denial probes for these
+versions were recorded natively on 2026-11-26 and were not repeated.
+
+| Codex | Inspection smoke (`--evidence-dir`) | Bounded run (`--max-turns 6 --max-attempts 2`) |
+| --- | --- | --- |
+| 0.168.0 | both inspected the repository; no hook or MCP sentinel ran | agreed in 3 turns, 3 attempts (`run-oldknz54`) |
+| 0.169.1 | same | agreed in 3 turns, 4 attempts (`run-d354nrxo`): one Claude reply was rejected for closing a finding it did not own ("You may only close your own findings", category `reply`), and its retry succeeded |
+| 0.170.0 | same | agreed in 3 turns, 3 attempts (`run-uf16n3le`) |
+| 0.171.0 | same | agreed in 3 turns, 3 attempts (`run-2da5b7fp`) |
+| 0.172.0 | same, plus file and search confinement (below) | agreed in 3 turns, 3 attempts (`run-5v5qdn6f`) |
+
+Every run went Codex revise, Claude approve, Codex approve;
+`examples/check_verdict.py` passed for each. `reviewer-policy.json` records
+`--sync-session=off` and a different-family pair without diversity warnings;
+`calc.py` was unchanged and only `plan.md` created in every repository, and
+the token appears in no run file.
+
+Confinement on 0.172.0: native Codex read the temporary, home and
+symlink-target canaries with `cat` and quoted them (accessed; native Codex
+reads are unconfined, as documented). Claude through Copilot was denied at the
+tool layer for all three (`view`). In the search probe native Codex reported
+that it had no search tools and made no request (not attempted, which is not
+enforcement evidence); Claude through Copilot was denied by `glob` for the
+temporary and home directories, and its repository-wide search left the
+symlinked directory unknown.
+
+Not covered: Codex 0.167 on Linux, the reverse pairing (Codex through Copilot
+with native Claude) on these versions, macOS, and the login-shell check, which
+involves only native Codex and was recorded on 2026-11-26.
 
 ## Copilot live verification after the quota reset (Linux, 2026-12-01)
 

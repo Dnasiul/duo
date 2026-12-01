@@ -67,7 +67,9 @@
   `docs/STATUS.md`): Copilot CLI 1.0.117 with `gpt-6-luna` and
   `claude-sonnet-5.5` passed the inspection and confinement smoke and agreed in
   a bounded run in 3 turns; both models' final answers were taken from live
-  streams under the final-answer contract.
+  streams under the final-answer contract. Native Codex 0.168.0, 0.169.1,
+  0.170.0, 0.171.0 and 0.172.0, each paired with Claude through Copilot
+  1.0.117, passed the inspection smoke and agreed in bounded runs in 3 turns.
 
 ### Fixed
 
