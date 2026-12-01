@@ -93,7 +93,7 @@ Released under the MIT License.
 
 | Check | Result |
 | --- | --- |
-| CI (Ubuntu and macOS, Python 3.11–3.14, wheel and sdist installed with `constraints.txt`, dependency audit, newest dependencies) | CI_RESULT |
+| CI (Ubuntu with Python 3.11–3.14, macOS with 3.11 and 3.14, wheel and sdist installed with `constraints.txt`, dependency audit, newest dependencies) | CI_RESULT |
 | Installation test of these exact files | INSTALL_RESULT |
 | Drift check against recorded CLI fixtures | DRIFT_RESULT |
 | Live runs on the release candidate | LIVE_RESULT |

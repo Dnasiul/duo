@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- CI tests macOS with Python 3.11 and 3.14 only, the oldest and newest
+  supported versions; Ubuntu still tests 3.11 to 3.14. Hosted macOS runners were
+  repeatedly not available, so macOS jobs were cancelled before running and
+  needed reruns, which also blocked release tags.
+
 ### Added
 
 - Copilot search-only GitHub MCP feasibility (plan §7.4 step 1, 2026-12-01,

@@ -13,11 +13,18 @@ jobs:
     # Offline tests with fake CLIs; no reviewer credentials are used. Each
     # artifact is installed into a clean environment with the tested
     # dependency versions (constraints.txt) and tested from outside src/.
+    # macOS runs the oldest and newest supported Python only: hosted macOS
+    # runners are scarce, and a job that waits too long for one is cancelled.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
+        include:
+          - os: macos-latest
+            python: "3.11"
+          - os: macos-latest
+            python: "3.14"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
