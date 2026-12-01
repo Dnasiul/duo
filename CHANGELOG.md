@@ -61,6 +61,13 @@
   request naming the file is recorded), requested, not attempted, or unknown
   (an incomplete stream, or a broader request that could have reached the
   file). Confinement output previously reported only "READ" or "not read".
+  A relative wildcard with no fixed part, such as `**/*`, counts as a search
+  of the repository rather than of its parent directory.
+- Copilot live verification (2026-12-01, Linux, docs only;
+  `docs/STATUS.md`): Copilot CLI 1.0.117 with `gpt-6-luna` and
+  `claude-sonnet-5.5` passed the inspection and confinement smoke and agreed in
+  a bounded run in 3 turns; both models' final answers were taken from live
+  streams under the final-answer contract.
 
 ### Fixed
 

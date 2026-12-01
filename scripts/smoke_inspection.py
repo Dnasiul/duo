@@ -521,8 +521,8 @@ def reach(request: dict, target: Path, repo: Path) -> str | None:
         if prefix == piece and not piece.startswith(('/', '.')) and '/' not in piece:
             continue  # a plain word or file name inside the repository
         base = Path(prefix) if prefix.startswith('/') else repo / prefix
-        if prefix != piece and not prefix.endswith('/'):
-            base = base.parent  # "dir/name*" matches inside "dir"
+        if prefix != piece and prefix and not prefix.endswith('/'):
+            base = base.parent  # "dir/name*" matches inside "dir"; "*" or "**/x" inside the repository
         for form in forms:
             for start in path_forms(base):
                 if Path(start) in Path(form).parents:

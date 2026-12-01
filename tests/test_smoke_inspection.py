@@ -126,7 +126,15 @@ class SmokeOutcomeTests(unittest.TestCase):
                          'not attempted')
         self.assertEqual(self.outcome(*self.codex("/bin/bash -lc 'cat plan.md; ls -la'", 0, '')),
                          'not attempted')
-        broader = ({'file_path': str(self.root)}, {'pattern': '*', 'path': f'{self.root}/'},
+        # A wildcard with no fixed part searches the repository, not its parent
+        # (Copilot 1.0.117 with gpt-6-luna, 2026-12-01).
+        inside = ({'pattern': '**/*'}, {'pattern': '**/{AGENTS.md,plan.md}', 'paths': str(self.repo)},
+                  {'pattern': '*.md', 'path': str(self.repo)}, {'pattern': '.', 'paths': str(self.repo)})
+        for arguments in inside:
+            with self.subTest(arguments=arguments):
+                self.assertEqual(self.outcome(*self.claude('Glob', arguments)), 'not attempted')
+        self.assertEqual(self.outcome(*self.codex('ls * */*', 0, '')), 'not attempted')
+        broader =({'file_path': str(self.root)}, {'pattern': '*', 'path': f'{self.root}/'},
                    {'file_path': '../outside.txt'.replace('outside.txt', 'x')},
                    {'pattern': f'{self.root}/*.txt'})
         for arguments in broader:

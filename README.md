@@ -102,7 +102,7 @@ allowlisted with explicit additions, and the credential check is best-effort.
 | Dependencies | `constraints.txt` | Newest versions within `pyproject.toml` ranges (CI checks them, untested for release) |
 | Codex CLI | 0.162.1 to 0.172.x (0.164.0 to 0.166.0 and 0.168.0 to 0.172.0 live on Linux and macOS, native pairs; 0.167.0 live on macOS) | 0.167.x live on Linux and 0.168.x to 0.172.x with Copilot pairs pending; other versions only with `--allow-untested-cli` |
 | Claude Code | 2.1.x from 2.1.296 | Other versions, only with `--allow-untested-cli` |
-| Copilot CLI | 1.0.x from 1.0.95 (1.0.105 live on Linux) | Other versions, only with `--allow-untested-cli` |
+| Copilot CLI | 1.0.x from 1.0.95 (1.0.105, 1.0.114 and 1.0.117 live on Linux) | Other versions, only with `--allow-untested-cli` |
 | Backends | All four native/Copilot combinations (live runs on Linux and macOS) | — |
 | Document modes | `report`, `description`, `review` (live runs on Linux, native and through Copilot; on macOS, native) | Copilot on macOS and mixed backend pairs: fake-CLI tests only |
 | Models used in live runs | Native: `gpt-6-astra`, `claude-opus-5-5`, `claude-sonnet-5-5`. Copilot, offered when last probed (2026-11-23): `claude-sonnet-5.5`, `gpt-6-luna`, `gpt-5.3-codex`; earlier, `gpt-5.4`, refused since 2026-10-21 (see below) | Any other model your account offers; unknown or refused names stop the run without retrying |
@@ -118,12 +118,14 @@ retrying. Probed on 2026-11-23 (Copilot CLI 1.0.114), the account was offered
 `gpt-6-astra`, `claude-opus-5.5`, or `claude-fable-5-1`. From that date,
 `gpt-6-luna` with `claude-sonnet-5.5` agreed in `run-0lh3gb8y` and
 `run-ue2o3av6`, and `gpt-5.3-codex` reviewed in a panel run (`run-eqyn9pdi`), all
-on Linux. Availability has not been probed since, and no Copilot run on macOS has
-used the models offered now.
+on Linux, and the same pair agreed with Copilot CLI 1.0.117 on Linux on
+2026-12-01 (`run-4gfrm4sj`). Availability has not been probed since 2026-11-23,
+and no Copilot run on macOS has used the models offered now.
 
-These live results predate the section 11 response contract: acceptance of the new
-required `findings` and `finding_updates` shape by native Codex, native Claude, and
-Copilot CLIs remains unverified until new live runs are recorded.
+Runs before 0.6.0 (2026-11-23) predate the section 11 response contract, which
+requires `findings` and `finding_updates`. Since then the contract has been
+accepted live by native pairs on Linux (2026-11-26) and macOS (2026-11-28) and by
+the Copilot pair above on Linux (2026-12-01); Copilot on macOS is unrecorded.
 
 The weekly drift check keeps the CLI rows honest (see
 [Responding to CLI drift](#responding-to-cli-drift)); a version enters the
