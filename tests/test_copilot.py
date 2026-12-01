@@ -312,6 +312,63 @@ else:
                 self.assertEqual(copilot_reply(self.write_events(f'{name}.jsonl', events)),
                                  json.loads(content))
 
+    def test_copilot_1_0_117_streams_keep_the_final_answer_contract(self):
+        # Copilot 1.0.117 (2026-12-01): GPT tool-calling messages carry no phase
+        # (1.0.95 sent "commentary"), and Claude streams call tools before answering.
+        decoy = json.dumps({'decision': 'approve', 'plan': '', 'reason': 'Decoy',
+                            'findings': [], 'finding_updates': []})
+        directory = Path(__file__).parent / 'fixtures/copilot-1.0.117'
+        for name in ('gpt-revise', 'gpt-approve', 'claude-approve'):
+            events = [json.loads(line) for line in
+                      (directory / f'events-{name}.jsonl').read_text().splitlines()]
+            final = max(i for i, e in enumerate(events) if e.get('type') == 'assistant.message')
+            tool = next(i for i, e in enumerate(events) if e.get('type') == 'assistant.message'
+                        and e['data'].get('toolRequests'))
+            gpt = name.startswith('gpt')
+
+            def after_final(*extra):
+                return events[:final + 1] + list(extra) + events[final + 1:]
+
+            def edit(index, data):
+                return [{**e, 'data': data} if i == index else e for i, e in enumerate(events)]
+
+            renamed = {k: v for k, v in events[tool]['data'].items() if k != 'toolRequests'}
+            renamed['toolCalls'] = events[tool]['data']['toolRequests']
+            second = {'type': 'assistant.message', 'data': {
+                'content': decoy, 'toolRequests': [], 'turnId': '9',
+                **({'phase': 'final_answer'} if gpt else {})}}
+            cases = {
+                'later second answer': (after_final(second), 'more than one final answer', 'reply'),
+                'tool work after the answer': (after_final({'type': 'tool.execution_start', 'data': {}}),
+                                               'continued working', 'reply'),
+                'answer removed': ([e for i, e in enumerate(events) if i != final],
+                                   'no final answer', 'reply'),
+                'no result event': ([e for e in events if e.get('type') != 'result'],
+                                    'missing a successful terminal result', 'stream'),
+                'tool message with renamed toolRequests, answer removed': (
+                    [e for i, e in enumerate(edit(tool, renamed)) if i != final],
+                    'unrecorded format', 'stream'),
+                'tool message with an unrecorded phase': (
+                    edit(tool, {**events[tool]['data'], 'phase': 'analysis'}),
+                    'unrecorded format', 'stream'),
+            }
+            for case, (mutated, message_text, category) in cases.items():
+                with self.subTest(name=name, case=case):
+                    with self.assertRaisesRegex(AgentError, message_text) as caught:
+                        copilot_reply(self.write_events('mutated.jsonl', mutated))
+                    self.assertEqual(caught.exception.category, category)
+            answer = json.loads(events[final]['data']['content'])
+            with self.subTest(name=name, case='unmodified'):
+                self.assertEqual(copilot_reply(self.write_events('recorded.jsonl', events)), answer)
+            if gpt:
+                # The answer is the only phased message here, so without its label the
+                # stream reads as unphased, like a Claude stream: the genuine last
+                # answer is still the one accepted (PARSING_INVENTORY site 9).
+                with self.subTest(name=name, case='answer without its phase'):
+                    unlabelled = {k: v for k, v in events[final]['data'].items() if k != 'phase'}
+                    self.assertEqual(copilot_reply(self.write_events(
+                        'unlabelled.jsonl', edit(final, unlabelled))), answer)
+
     def test_model_text_on_stdout_never_marks_failure_permanent(self):
         binary = self.fake("print('The plan handles unauthorized access with no authentication bypass')\n"
                            "sys.exit(1)\n")

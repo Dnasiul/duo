@@ -113,7 +113,8 @@ class RecordedProbeTests(unittest.TestCase):
         # 1.0.103 replaced --no-remote and --no-remote-export with --sync-session.
         expected = {"copilot-1.0.95": ["--no-remote", "--no-remote-export"],
                     "copilot-1.0.105": ["--sync-session=off"],
-                    "copilot-1.0.116": ["--sync-session=off"]}
+                    "copilot-1.0.116": ["--sync-session=off"],
+                    "copilot-1.0.117": ["--sync-session=off"]}
         directories = sorted(FIXTURES.glob("copilot-*"))
         self.assertEqual({d.name for d in directories}, set(expected))
         for directory in directories:
@@ -237,22 +238,37 @@ sys.exit({code})
 
     def test_copilot_event_streams(self):
         # GPT models mark the answer phase "final_answer"; Claude models omit phase.
-        for name, decision in (("events-gpt-revise.jsonl", "revise"),
-                               ("events-claude-approve.jsonl", "approve")):
-            with self.subTest(name=name):
-                capture = self.root / name
-                capture.write_text(modern_capture(self.path("copilot", name)))
-                events = [json.loads(line) for line in capture.read_text().splitlines()]
-                answers = [e["data"] for e in events if e.get("type") == "assistant.message"
-                           and e["data"].get("toolRequests") == []]
-                self.assertEqual(len(answers), 1)
-                # Claude models omit phase; GPT models mark the answer.
-                self.assertEqual(answers[0].get("phase"),
-                                 "final_answer" if decision == "revise" else None)
-                review = copilot_reply(capture)
-                self.assertEqual(review, json.loads(answers[0]["content"]))
-                self.assertEqual(review["decision"], decision)
-                validate_review(review, "" if decision == "revise" else "# Plan\n")
+        # 1.0.95 tagged GPT tool-calling messages "commentary"; 1.0.117 sends them
+        # without a phase, and its Claude streams also call tools before answering.
+        streams = {"copilot-1.0.95": ("gpt-revise", "claude-approve"),
+                   "copilot-1.0.117": ("gpt-revise", "gpt-approve", "claude-approve")}
+        found = {d.name: tuple(sorted(p.stem.removeprefix("events-") for p in d.glob("events-*.jsonl")))
+                 for d in FIXTURES.glob("copilot-*") if any(d.glob("events-*.jsonl"))}
+        self.assertEqual(found, {k: tuple(sorted(v)) for k, v in streams.items()})
+        for version, names in streams.items():
+            for name in names:
+                with self.subTest(version=version, name=name):
+                    path = FIXTURES / version / f"events-{name}.jsonl"
+                    # 1.0.95 predates findings, so it replays an upgraded copy;
+                    # 1.0.117 already has today's envelope and replays unmodified.
+                    capture = path
+                    if version == "copilot-1.0.95":
+                        capture = self.root / f"{version}-{name}.jsonl"
+                        capture.write_text(modern_capture(path))
+                    events = [json.loads(line) for line in capture.read_text().splitlines()]
+                    messages = [e["data"] for e in events if e.get("type") == "assistant.message"]
+                    answers = [m for m in messages if m.get("toolRequests") == []]
+                    self.assertEqual(len(answers), 1)
+                    self.assertIs(answers[0], messages[-1])
+                    self.assertEqual(answers[0].get("phase"),
+                                     "final_answer" if name.startswith("gpt") else None)
+                    if version == "copilot-1.0.117":
+                        self.assertTrue(all("phase" not in m for m in messages[:-1]))
+                        self.assertGreater(len(messages), 1)
+                    review = copilot_reply(capture)
+                    self.assertEqual(review, json.loads(answers[0]["content"]))
+                    self.assertEqual(review["decision"], name.split("-")[1])
+                    validate_review(review, "# Plan\n")
 
     def test_copilot_errors(self):
         cases = (("stderr-model-unavailable.txt", "gpt-5-4", "unavailable in the selected CLI: gpt-5-4"),

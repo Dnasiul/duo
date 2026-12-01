@@ -77,6 +77,11 @@
   unconfined, and a confined Copilot pair agreed. The cell changes from
   unevaluated to supported for the recorded boundary; no isolation profile is
   implemented.
+- Copilot 1.0.117 fixtures (`tests/fixtures/copilot-1.0.117`): probes and
+  three event streams from the 2026-12-01 live run, replayed offline with the
+  final-answer contract's mutation cases, and a reviewed drift baseline. GPT
+  tool-calling messages in 1.0.117 carry no `phase` (1.0.95 sent
+  `"commentary"`).
 
 ### Fixed
 

@@ -204,6 +204,16 @@
           "sha256": "f031f47417bf4336bf00578ccb082d13d96bf9528013caf4b790b8c8afdc1560"
         }
       ]
+    },
+    {
+      "cli": "copilot",
+      "version": "1.0.117",
+      "files": [
+        {
+          "path": "copilot-1.0.117/help.txt",
+          "sha256": "62f41af4c15c19d1d5684b11c0e24d3e9d80566c9a2d950d06c1ec0e80c6f31d"
+        }
+      ]
     }
   ]
 }
