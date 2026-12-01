@@ -280,8 +280,8 @@ Caused by:
     CODEX_HOME points to "/tmp/duo-codex-home-1f7ojn1n", but that path does not exist
 ```
 
-The first Duo run is `state/duo-native/runs/run-_4bojicm`. It was retained, not
-silently discarded, until the run directories were deleted on 2026-12-01. Setting host/reviewer `TMPDIR` to bound scratch makes those
+The first Duo run is `state/duo-native/runs/run-_4bojicm`. It is retained, not
+silently discarded. Setting host/reviewer `TMPDIR` to bound scratch makes those
 temporary paths visible without binding host `/tmp` or changing Duo's allowlist.
 
 The corrected run uses `probe/bin/codex-rw` and `probe/bin/claude`, native models
@@ -489,11 +489,14 @@ narrower credential/runtime mounts would be separate scope and estimates.
 The raw fixtures were kept under `~/duo-gate/probe/` and moved on 2026-12-01 to
 `~/sim/Tests/DUO/duo-gate/probe/`; none is vendored in the repository. The
 scripts and the absolute `escape-link` still name the original path. Before the
-move, `probe/state/` and `probe/scratch/` were deleted: the Duo run directories
-(`run-_4bojicm`, `run-1n1vrdjh`, `run-pioj38j0`), the Copilot preflight and
-authentication state, and the startup traces. `results/` keeps the summary and
-textual evidence of every check; `results/evidence-sha256.json` still lists the
-digests of 30 deleted run files, which can no longer be re-checked. `README.md`
+move, `probe/state/` and `probe/scratch/` were deleted and then restored from a
+2026-11-25 copy: every file in `results/evidence-sha256.json` matches its digest
+(the four that the 2026-12-01 rerun replaced in `results/` match their copies in
+`results/2026-11-25/`), and every file in `results/copilot-2026-12-01-sha256.json`
+matches. State created by the 2026-12-01 Copilot rerun was not restored: the
+confined Duo pair `state/duo-copilot/runs/run-pioj38j0` and that day's Copilot
+authentication, tool and environment state. Its summary and textual evidence
+remain in `results/`. `README.md`
 there gives replay commands; `gate.py`,
 `supplement.py`, `finalize.py` and `bin/{codex-ro,codex-rw,claude,copilot}` retain
 the exact experiment and wrapper argv. Notable results:
@@ -502,13 +505,13 @@ the exact experiment and wrapper argv. Notable results:
 | --- | --- |
 | Inventory and initial namespace echo | `results/inventory.json` |
 | Per-backend deterministic battery and cleanup of owner-home canary | `results/battery.json` |
-| Startup controls and filename traces | `results/startup.json`, `scratch/startup-*.trace` (deleted 2026-12-01) |
+| Startup controls and filename traces | `results/startup.json`, `scratch/startup-*.trace` |
 | Shared/unshared loopback and outbound TCP | `results/network.json`, `results/network-egress.json` |
 | Nested namespaces and actual Codex tool error | `results/nested.json`, `results/codex-rw-tool.*` |
 | Codex RO failure and SQLite/runtime syscalls | `results/codex-ro-tool.*`, `results/codex-ro-trace.json`, `results/codex-ro-files.trace` |
 | Exact initial preflight failure | `results/preflight-diagnostic.json`, `results/initial-duo-native.*` |
-| Completed native pair and audit | `results/duo-native.json`, `state/duo-native/runs/run-1n1vrdjh/` (deleted 2026-12-01) |
-| Copilot preflight and matched quota failures (2026-11-25) | `results/2026-11-25/copilot*`, `state/copilot-auth-36747ada/` (deleted 2026-12-01) |
+| Completed native pair and audit | `results/duo-native.json`, `state/duo-native/runs/run-1n1vrdjh/` |
+| Copilot preflight and matched quota failures (2026-11-25) | `results/2026-11-25/copilot*`, `state/copilot-auth-36747ada/` |
 | Copilot rerun (2026-12-01): battery, completed controls, tool path, confined Duo pair | `results/battery.json`, `results/copilot.json`, `results/copilot-{confined,unconfined}.*`, `results/copilot-tool*`, `results/duo-copilot.*`, `state/duo-copilot/runs/run-pioj38j0/` (deleted 2026-12-01), `copilot_gate.py`, `results/copilot-2026-12-01-sha256.json` |
 | Runtime staging, missing sub-tools, residual IPC/proc access | `results/copilot-layout.json`, `results/subtools.json`, `results/node-unavailable.json`, `results/residual.json` |
 | Source credential file remains hidden | `results/credential-source-visibility.json` |
