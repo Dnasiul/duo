@@ -58,17 +58,17 @@ Relevant files: `src/duo/adapters.py`, `src/duo/copilot.py`, `src/duo/policy.py`
 
 Acceptance: each supported combination has retained enforcement and authentication evidence; forbidden operations fail and leave no write/hook/MCP sentinels; required checks fail closed; unsupported combinations are explicit. Expansion to sensitive or untrusted repositories requires a separate owner decision.
 
-## 5. Reviewer model diversity — warnings shipped in 0.8.0; availability work open
+## 5. Reviewer model diversity — warnings shipped in 0.8.0; availability work done
 
 Shipped: prefix-based classification for every roster, including the default pair, with identical, same-family, and unknown-family warnings in summaries and `reviewer-policy.json`. Done on Linux: the account's offered models were probed on 2026-11-23, and a two-family Copilot pair (`gpt-6-luna` + `claude-sonnet-5.5`) agreed in 5 turns (`run-0lh3gb8y`).
 
-Status: step 1 shipped in 0.9.0: the README compatibility row and the STATUS model list now separate the models offered at the 2026-11-23 probe, `gpt-5.4`'s earlier successes, and the 2026-10-21 refusals. Step 2 done on 2026-12-01: `gpt-6-luna` + `claude-sonnet-5.5` through Copilot 1.0.117 agreed on macOS in 3 turns (`run-zlqaiirc`, different-family). Step 3 open.
+Status: step 1 shipped in 0.9.0: the README compatibility row and the STATUS model list now separate the models offered at the 2026-11-23 probe, `gpt-5.4`'s earlier successes, and the 2026-10-21 refusals. Step 2 done on 2026-12-01: `gpt-6-luna` + `claude-sonnet-5.5` through Copilot 1.0.117 agreed on macOS in 3 turns (`run-zlqaiirc`, different-family). Step 3 closed by owner decision on 2026-12-02: models that require usage credits are skipped. A native run with `claude-fable-5-2` on Claude Code 2.1.333 (`run-_3csqd1e`, Linux) showed the ID accepted, since the stream's start event names it, but both attempts were refused with HTTP 429 `credits_required` (`model_requires_usage_credits`); Fable is not claimed.
 
 Effort: small. Relevant files: `README.md`, `docs/STATUS.md`, `src/duo/diversity.py`, `tests/fixtures/`.
 
 1. Correct the README's "Models used in live runs" row: it still lists Copilot `gpt-5.4` without noting the later refusal, and omits `gpt-6-luna` and `gpt-5.3-codex`. Separate historical successes, current refusals, and current availability.
 2. Run a two-family Copilot pair on macOS once quota permits (with section 8's Copilot rows).
-3. Fable: Copilot does not offer it on the current plan. Verify the native `claude-fable-5-1` ID or `fable` alias with a recorded run before claiming it.
+3. Fable: Copilot does not offer it on the current plan, and natively it requires usage credits on this account. Skipped by owner decision (2026-12-02): models that require usage credits are not verified or claimed.
 
 Acceptance: README and STATUS model lists match recorded evidence; Copilot diversity is claimed per platform only with a recorded two-family run.
 
