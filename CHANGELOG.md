@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `duo --help` no longer says `--allow-web` gives Copilot fetching only;
+  since 0.10.0 Copilot also searches through the read-only GitHub MCP server.
+
 ### Added
 
 - macOS Copilot, mixed-pair and zsh verification (2026-12-01, docs only;

@@ -82,7 +82,8 @@ def parser() -> argparse.ArgumentParser:
                              "by default they get only what they need to run and log in")
     result.add_argument("--allow-web", action="store_true",
                         help="Experimental: give reviewers web search and page fetching "
-                             "(Copilot: fetching only); see docs/SECURITY.md before using it")
+                             "(Copilot: search through the read-only GitHub MCP server); "
+                             "see docs/SECURITY.md before using it")
     result.add_argument("--max-output-mb", type=int, default=32,
                         help="MiB per captured CLI output stream (default: 32)")
     result.add_argument("--max-run-mb", type=int, default=256,
