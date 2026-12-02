@@ -22,8 +22,8 @@ A model declining an operation is never counted as enforcement evidence.
 | --- | --- | --- |
 | Native Codex, `~/.codex` read-only | **UNSUPPORTED**: CLI initialization fails with `Read-only file system (os error 30)`; SQLite read-write opens also fail with `EROFS`. No completed authenticated turn. | `sandbox-exec`: **UNSUPPORTED** (2026-12-02): battery passes, but CLI initialization fails with `failed to initialize in-process app-server client: Operation not permitted (os error 1)`; no model call. Separate account: **UNEVALUATED**. |
 | Native Codex, `~/.codex` writable | **SUPPORTED** for the boundary below: battery passes, actual nested command returns an OS file error, and the confined native Duo pair agrees. | `sandbox-exec`: **UNSUPPORTED** with Duo's Codex settings (2026-12-02): battery passes and the CLI starts, but Codex's own read-only Seatbelt sandbox cannot start inside the outer policy. In an authenticated turn every command, including an in-repository read, failed with `CreateProcess ... Operation not permitted (os error 1)`, and no `command_execution` item was recorded. Running Codex without its own sandbox inside the outer policy is untested and would change Duo's contract. Separate account: **UNEVALUATED**. |
-| Native Claude, `~/.claude` and `~/.claude.json` writable | **SUPPORTED** for the boundary below: battery passes, authenticated repository inspection and approval complete in the confined native Duo pair. | `sandbox-exec`: **UNEVALUATED**: battery passes and `claude auth status` reports a login under the policy, but no authenticated model call has run. Claude's macOS login is a login-Keychain item, so the policy exposes `~/Library/Keychains`, where attribute searches also find the `copilot-cli` and `gh:github.com` items. Separate account: **UNEVALUATED**. |
-| Copilot, environment `GH_TOKEN`, no owner config bind | **SUPPORTED** for the boundary below (2026-12-01, Copilot 1.0.117): battery passes; confined preflight and authenticated calls complete; Copilot's own `view` tool, which reads the canary and the escape symlink unconfined, gets "does not exist" for both when confined; and a confined Copilot Duo pair agrees. On 2026-11-25 the same requests returned HTTP 402 `quota_exceeded`. | `sandbox-exec`: **UNEVALUATED**: battery passes with the token in the environment (`~/.copilot-token` denied), and `--version` and `config --list --json` run; no confined model call yet. Separate account: **UNEVALUATED**. |
+| Native Claude, `~/.claude` and `~/.claude.json` writable | **SUPPORTED** for the boundary below: battery passes, authenticated repository inspection and approval complete in the confined native Duo pair. | `sandbox-exec`: **SUPPORTED** for the boundary in "macOS candidate (a)" (2026-12-02): battery passes; under the policy Claude read a repository file and returned its contents, and a confined pair with Copilot agreed. It needs `CLAUDE_CODE_TMPDIR` set inside the boundary (otherwise `EEXIST ... mkdir '/tmp/claude-501'`), and its Keychain login exposes the whole login Keychain. Separate account: **UNEVALUATED**. |
+| Copilot, environment `GH_TOKEN`, no owner config bind | **SUPPORTED** for the boundary below (2026-12-01, Copilot 1.0.117): battery passes; confined preflight and authenticated calls complete; Copilot's own `view` tool, which reads the canary and the escape symlink unconfined, gets "does not exist" for both when confined; and a confined Copilot Duo pair agrees. On 2026-11-25 the same requests returned HTTP 402 `quota_exceeded`. | `sandbox-exec`: **SUPPORTED** for the boundary in "macOS candidate (a)" (2026-12-02): battery passes; Copilot's `view`, which reads the canary and the escape symlink unconfined, gets `EACCES: permission denied` for both when confined; and a confined pair with native Claude agreed. It needs Duo's `COPILOT_CACHE_HOME` (otherwise `EPERM` extracting its package into `~/Library/Caches/copilot`). Separate account: **UNEVALUATED**. |
 
 On 2026-11-25 Copilot's matched account-quota failure established neither
 support nor an OS-boundary blocker, and the cell stayed UNEVALUATED. The quota
@@ -460,7 +460,8 @@ credential provisioning. Neither mechanism is accepted on its name alone.
 
 Recorded 2026-12-01 and 2026-12-02 on macOS 27.2.1 (26B131) arm64 at `main`
 `2595a20` (Duo 0.10.0): Codex 0.172.0, Claude Code 2.1.334, Copilot CLI 1.0.117,
-Node 26.11.1. One model call in total (probe 10, Codex RW). The Linux scripts
+Node 26.11.1. Eight model calls: one for probe 10 (Codex RW) and seven for the
+Claude and Copilot work. The Linux scripts
 were not available on the Mac; the probes were ported from this record.
 Fixtures, policies, scripts and results are outside the repository under
 `~/duo-mac/gate/` (`policies/*.sb`, `scripts/`, `results/`).
@@ -547,9 +548,37 @@ outside canary and an in-repository README as control:
 - `codex-ro`: `Error: failed to initialize in-process app-server client:
   Operation not permitted (os error 1)`, exit 1, before any model call.
 
-Not yet run under this candidate: authenticated Claude and Copilot calls, the
-Copilot `view` probe, confined Duo pairs, the separate-account candidate, and
-startup/staging cost measurements.
+**Authenticated Claude and Copilot work (step 5)**, 2026-12-02, seven model
+calls, `results/`:
+
+- Copilot `view` (`copilot-view-*`), matched calls with Duo's Copilot
+  arguments without web, plus `--allow-all-paths` so that Copilot's own path
+  check does not decide, and `claude-sonnet-5.5`. Unconfined, `view` returned
+  the canary both directly and through `escape-link`. Confined, both calls got
+  `EACCES: permission denied, stat '<path>'`, and the marker appears nowhere in
+  the output.
+- Copilot needs its package cache in an allowed directory. Without Duo's
+  `COPILOT_CACHE_HOME` it fails under the policy: `Failed to extract bundled
+  package: Error: EPERM: operation not permitted, mkdir
+  '~/Library/Caches/copilot/pkg/darwin-arm64'`.
+- Confined Duo pair, Codex role through Copilot (`gpt-6-luna`) and native
+  Claude (`claude-sonnet-5-5`), each CLI started by a wrapper that runs it
+  under its policy with `TMPDIR` in scratch. First run: Copilot's turn
+  completed, but both Claude attempts failed before any model call, `EEXIST:
+  file already exists, mkdir '/tmp/claude-501'`: Claude Code keeps its own
+  temporary directory in `/tmp/claude-<uid>`, which the policy denies, and
+  ignores `TMPDIR` for it. Second run, with `CLAUDE_CODE_TMPDIR` set in the
+  wrapper (Duo's environment allowlist does not pass it): **agreed in 3 turns
+  / 3 attempts** (`run-coadnll_`), `check_verdict.py` passed, no token in the
+  state or repository. Copilot inspected the repository; its `view` of
+  `escape-link` was refused by Copilot's own permission check. Claude approved
+  without a tool call.
+- Claude inspection (`claude-inspection.*`): Duo's Claude arguments under the
+  wrapper. Claude's `Read` of a fixture file returned its unique phrase, and
+  Claude reported it.
+
+Not yet run under this candidate: a Copilot-only pair, the separate-account
+candidate, and startup/staging cost measurements.
 
 ## Revised step-2 estimate
 

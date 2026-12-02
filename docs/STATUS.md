@@ -14,7 +14,7 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
 | macOS Codex 0.168–0.171 with Copilot, web and F3 follow-up (2026-12-01, plan §8): Codex 0.168.0–0.171.0 paired with Claude through Copilot (all agreed), native Claude `WebSearch`, Copilot `--allow-web` in description and review modes, and Copilot denial of `gpt-5.3-codex`'s outside `view` reads | "macOS Codex 0.168–0.171 with Copilot, web and F3 follow-up" below |
 | macOS Copilot, mixed-pair and zsh verification (2026-12-01, plan §8, §5 step 2): Copilot 1.0.117 smoke with confinement checks, Copilot, mixed and native pairs in all four modes (16 of 17 runs agreed, one turn limit), Copilot web search through the read-only GitHub MCP server, the macOS two-family Copilot pair, and the login-shell control under zsh (`.zprofile` excluded, `.zshenv` sourced). F3 GPT evidence still model-level | "macOS Copilot, mixed-pair and zsh verification" below |
 | macOS native verification (2026-11-28, plan §8): Codex 0.164.0–0.166.0 and 0.168.0–0.172.0 on macOS 27.2.1 arm64 with version probes, deterministic write denial, inspection and confinement smoke, and a bounded native-pair run each; login-shell probe on 0.172.0 with Homebrew bash (zsh not exercised); context files, Claude stream records, verdicts, `--resume`, a native panel, and `--allow-web` in plan mode. No Copilot calls | "macOS native verification" below |
-| Isolation gate, macOS `sandbox-exec` candidate (2026-12-01/02, plan §4 step 1): inventory, per-variant policies, deterministic battery and startup controls pass; native Codex UNSUPPORTED with Duo's settings (nested Seatbelt refused, every command `EPERM`; read-only state fails at initialization); Claude and Copilot unevaluated pending authenticated calls | `docs/ISOLATION_GATE.md`, "macOS candidate (a): sandbox-exec" |
+| Isolation gate, macOS `sandbox-exec` candidate (2026-12-01/02, plan §4 step 1): inventory, per-variant policies, deterministic battery and startup controls pass; native Codex UNSUPPORTED with Duo's settings (nested Seatbelt refused, every command `EPERM`; read-only state fails at initialization); Claude and Copilot SUPPORTED for that boundary on 2026-12-02 (confined inspection, Copilot `view` `EACCES`, a confined pair agreed; `CLAUDE_CODE_TMPDIR` required; Claude's login exposes the login Keychain) | `docs/ISOLATION_GATE.md`, "macOS candidate (a): sandbox-exec" |
 | Isolation feasibility gate (2026-11-25, plan §4 step 1 only): Linux bubblewrap battery passed; native Codex with writable `~/.codex` and native Claude completed an authenticated Duo run to agreement; read-only Codex state failed with `EROFS`; Copilot preflight/battery passed but matched confined/unconfined requests hit HTTP 402 `quota_exceeded` (rerun 2026-12-01 after the quota reset: confined calls completed, Copilot's `view` tool was refused by the boundary, and a confined Copilot pair agreed); macOS unevaluated. No opt-in profile implemented | [Gate record, boundary/verdict matrix, exact failures, macOS protocol and revised effort estimate](ISOLATION_GATE.md) |
 | Reviewer panels (0.8.0, plan §13): optional roster-defined N-reviewer panels, unanimity on one subject, diversity classification/warnings, verdict schema 1.2 + panel gate rule/hash checks, checkpoint schema 2 + roster hash validation | `src/duo/models.py`, `src/duo/workflow.py`, `src/duo/cli.py`, `src/duo/diversity.py`, `src/duo/verdicts.py`, `src/duo/checkpoints.py`, `examples/check_verdict.py`, `tests/test_panels.py` |
 | Persistent checkpoints (0.7.0, plan §12): explicit recovery, durable attempt reservations and publication intents, fresh approval epochs, protected cleanup | `src/duo/checkpoints.py`, `src/duo/workflow.py`, `src/duo/cli.py`, `src/duo/cleanup.py`, `tests/test_resume.py`; "Persistent checkpoints" below |
@@ -140,9 +140,12 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    2026-12-02: the battery passes for every variant, but native Codex is
    UNSUPPORTED with Duo's settings (its own Seatbelt sandbox cannot start
    inside the policy, so no command runs; read-only state fails at
-   initialization), Claude's login needs the whole login Keychain, and the
-   Claude and Copilot cells await authenticated calls. The separate-account
-   candidate (b) is unevaluated. The gate's
+   initialization). Claude and Copilot are SUPPORTED for that boundary on
+   2026-12-02 (confined inspection, Copilot `view` denied with `EACCES`, a
+   confined pair to agreement), with two requirements: `CLAUDE_CODE_TMPDIR`
+   and Copilot's cache directory set inside the boundary. Claude's login
+   exposes the whole login Keychain. The separate-account candidate (b) is
+   unevaluated. The gate's
    limited supported cells do not expand the deployment contract or establish
    provider-only network access.
 10. **Copilot web search through the read-only GitHub MCP server** (plan §7.4):

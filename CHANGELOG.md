@@ -23,7 +23,10 @@
   only; `docs/ISOLATION_GATE.md`): per-variant policies pass the deterministic
   battery and startup controls. Native Codex is unsupported under it with
   Duo's settings, because Codex's own Seatbelt sandbox cannot start inside
-  the outer one; the Claude and Copilot cells await authenticated calls.
+  the outer one. Claude and Copilot are supported for the recorded boundary:
+  confined inspection, Copilot's `view` denied with `EACCES`, and a confined
+  pair to agreement, with `CLAUDE_CODE_TMPDIR` and Copilot's cache directory
+  set inside the boundary.
 
 ## 0.10.0 (2026-12-01)
 
