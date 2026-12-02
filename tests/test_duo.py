@@ -864,6 +864,11 @@ print(json.dumps({'type':'result','is_error':False,'subtype':'success','structur
             ({"subtype": "success", "is_error": True, "api_error_status": 400}, "request"),
             ({"subtype": "success", "is_error": True, "api_error_status": 413}, "request"),
             ({"subtype": "success", "is_error": True, "api_error_status": 429}, "transient"),
+            # A 429 for missing usage credits cannot clear on retry.
+            ({"subtype": "success", "is_error": True, "api_error_status": 429,
+              "api_error_code": "credits_required"}, "model"),
+            ({"subtype": "success", "is_error": True, "api_error_status": 429,
+              "api_error": "model_requires_usage_credits"}, "model"),
             ({"subtype": "success", "is_error": True, "api_error_status": 500}, "transient"),
             ({"subtype": "success", "is_error": True, "api_error_status": 529}, "transient"),
         ]

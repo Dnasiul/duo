@@ -20,6 +20,7 @@ so hand-written fakes cannot drift from real formats unnoticed.
 | `codex-0.172.0` | the same probes (`exec --help` unchanged); JSON event stream and response of a live approval on Linux; unknown-option rejection (2026-11-28, Linux) |
 | `claude-2.1.296` | version, `--help`, `doctor`; success envelope; unrecognized-model envelope (`is_error: true` with `subtype: "success"`) and stderr |
 | `claude-2.1.332` | unknown-option rejection only (2026-11-28, Linux); no probes were recorded for this version |
+| `claude-2.1.333` | result envelope only: a usage-credits refusal (HTTP 429, `api_error_code: "credits_required"`) for `claude-fable-5-2` (2026-12-02, Linux), sanitized with the recorder's Claude event sanitizer; no probes were recorded for this version |
 | `claude-2.1.330` | Linux stream discovery: Read/Glob/Grep with and without web, WebSearch/WebFetch with web, explicit denial versus missing-file error, success and turn-limit terminals; fresh restricted probes and timed-out adapter streams (2026-11-23, `claude-opus-5-5`) |
 | `copilot-1.0.95` | version, `--help`, isolated `config --list --json`; event streams from GPT (`phase: "final_answer"`) and Claude (no `phase`) models; model-unavailable and authentication-failure stderr |
 | `copilot-1.0.105` | version, `--help` (`--sync-session` in place of `--no-remote` and `--no-remote-export`, from 1.0.103), isolated `config --list --json` |

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A Claude refusal for missing usage credits (HTTP 429 with
+  `api_error_code: "credits_required"`, recorded with Claude Code 2.1.333 for
+  `claude-fable-5-2`) now stops the run after one attempt with "Requested
+  model needs usage credits the account does not have", instead of being
+  retried as a transient failure (and possibly waiting on a retry hint).
+  Other 429 responses are still retried. `docs/PARSING_INVENTORY.md` site 6
+  records the case, and its line citations into `src/duo/adapters.py` are
+  recomputed.
+
+### Added
+
+- Owner decision (2026-12-02, docs only): models that require usage credits
+  are skipped, so Fable is not claimed (plan §5 step 3 closed).
+
 ## 0.10.1 (2026-12-02)
 
 ### Fixed

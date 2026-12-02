@@ -378,6 +378,7 @@ def codex_error_text(events: Path) -> str:
 
 
 MODEL_UNAVAILABLE = "Requested model is unavailable in the selected CLI"
+MODEL_NEEDS_CREDITS = "Requested model needs usage credits the account does not have"
 OPTION_REJECTED = "Installed CLI does not support a requested option"
 
 # Wording fallbacks, used only when no structured field decides: lowercase
@@ -428,6 +429,10 @@ def claude_failure(envelope: object) -> tuple[str, str] | None:
     if status == 404:
         # Recorded for an unknown model (claude-2.1.296 result-unrecognized-model.json).
         return "model", MODEL_UNAVAILABLE
+    if (envelope.get("api_error_code") == "credits_required"
+            or envelope.get("api_error") == "model_requires_usage_credits"):
+        # An HTTP 429 that retrying cannot clear (claude-2.1.333 result-credits-required.json).
+        return "model", MODEL_NEEDS_CREDITS
     if status in TRANSIENT_STATUSES or 500 <= status < 600:
         return "transient", f"Agent API failed (HTTP {status}); see the attempt diagnostics"
     if 400 <= status < 500:

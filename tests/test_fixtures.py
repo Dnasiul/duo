@@ -231,6 +231,17 @@ sys.exit({code})
                          ('model', 'Requested model is unavailable in the selected CLI'))
         structured = classify_failure('', 'opus-5.5', structured=claude_failure(envelope))
         self.assertEqual((structured.category, str(structured)), ('model', str(error)))
+        # A model that needs usage credits is refused with HTTP 429 and a
+        # structured code; it stops the run instead of being retried.
+        envelope = read_json(FIXTURES / "claude-2.1.333" / "result-credits-required.json")
+        self.assertEqual(envelope["api_error_status"], 429)
+        error = classify_failure("retry after 7s", 'claude-fable-5-2',
+                                 structured=claude_failure(envelope))
+        self.assertEqual(error.category, 'model')
+        self.assertFalse(error.retryable)
+        self.assertIsNone(error.retry_after)
+        self.assertEqual(str(error), 'Requested model needs usage credits the account does not '
+                                     'have: claude-fable-5-2')
         # The recorded max-turns stream ends with its structured subtype.
         events = [json.loads(line) for line in
                   (FIXTURES / "claude-2.1.330" / "events-maxturns.jsonl").read_text().splitlines()]
