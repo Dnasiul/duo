@@ -997,8 +997,10 @@ checks, so the fake CLIs cannot drift from real formats unnoticed. See
 
 CI (`.github/workflows/ci.yml`) runs on Ubuntu with Python 3.11 to 3.14 and on
 macOS with Python 3.11 and 3.14, the oldest and newest supported versions
-(hosted macOS runners are scarce). It builds the wheel and the source
-distribution, installs each into a clean environment, and runs the suite
+(hosted macOS runners are scarce). A branch push that changes only Markdown
+files skips macOS; tags, pull requests, and every other change test it. CI
+builds the wheel and the source distribution, installs each into a clean
+environment, and runs the suite
 against the installed package with `scripts/run_tests.py`. CI already invoked
 the runner from the correct `tests/` directory; the discovery fix does not imply
 that historical CI runs executed zero tests. CI uses no reviewer credentials.

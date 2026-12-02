@@ -9,22 +9,58 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    # Hosted macOS runners are scarce: a job that waits 15 minutes for one is
+    # cancelled, which fails the run. A branch push that changes only Markdown
+    # files therefore skips macOS; Ubuntu still runs the full suite, and the
+    # documentation does not behave differently on macOS. Every other change,
+    # and every tag, pull request, manual run, and new or rewritten branch,
+    # also tests macOS.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          macos=true
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = branch ] \
+              && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+              && git merge-base --is-ancestor "$BEFORE" "$SHA"; then
+            changed=$(git diff --name-only "$BEFORE" "$SHA")
+            printf 'Changed files:\n%s\n' "$changed"
+            if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qv '\.md$'; then
+              macos=false
+            fi
+          fi
+          echo "Test macOS: $macos"
+          python3 - "$macos" >> "$GITHUB_OUTPUT" <<'EOF'
+          import json, sys
+          include = [{"os": "ubuntu-latest", "python": v} for v in ("3.11", "3.12", "3.13", "3.14")]
+          if sys.argv[1] == "true":
+              include += [{"os": "macos-latest", "python": v} for v in ("3.11", "3.14")]
+          print("matrix=" + json.dumps({"include": include}))
+          EOF
+
   test:
     # Offline tests with fake CLIs; no reviewer credentials are used. Each
     # artifact is installed into a clean environment (Duo has no runtime
     # dependencies) and tested from outside src/.
-    # macOS runs the oldest and newest supported Python only: hosted macOS
-    # runners are scarce, and a job that waits too long for one is cancelled.
+    # macOS runs the oldest and newest supported Python only, and is skipped
+    # for Markdown-only pushes (see the changes job).
+    needs: changes
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        python: ["3.11", "3.12", "3.13", "3.14"]
-        include:
-          - os: macos-latest
-            python: "3.11"
-          - os: macos-latest
-            python: "3.14"
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

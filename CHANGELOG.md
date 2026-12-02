@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- CI skips the macOS jobs for a branch push that changes only Markdown files.
+  Hosted macOS runners are scarce, and a job that waits 15 minutes for one is
+  cancelled, which failed CI on documentation-only commits. Ubuntu still runs
+  the full suite on every push, and tags, pull requests, manual runs, new or
+  rewritten branches, and every other change still test macOS.
+
 ## 0.11.0 (2026-12-02)
 
 ### Changed
