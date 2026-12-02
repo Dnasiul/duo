@@ -11,6 +11,7 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
 
 | Area | Where |
 | --- | --- |
+| Linux Codex 0.167, mixed pairs, web and F3 (2026-12-02, plan §8): Codex 0.167.0 probes, write denial, smoke and login shell, native and Copilot-Claude pairs agreed; both mixed pairs in report, description and review modes; `--allow-web` with both mixed pairs and with Copilot pairs in description and review modes (10 of 12 bounded runs agreed, two turn limits with approvals intact); Copilot denial of `gpt-5.3-codex`'s outside `view` reads | "Linux Codex 0.167, mixed pairs, web and F3" below |
 | macOS Codex 0.168–0.171 with Copilot, web and F3 follow-up (2026-12-01, plan §8): Codex 0.168.0–0.171.0 paired with Claude through Copilot (all agreed), native Claude `WebSearch`, Copilot `--allow-web` in description and review modes, and Copilot denial of `gpt-5.3-codex`'s outside `view` reads | "macOS Codex 0.168–0.171 with Copilot, web and F3 follow-up" below |
 | macOS Copilot, mixed-pair and zsh verification (2026-12-01, plan §8, §5 step 2): Copilot 1.0.117 smoke with confinement checks, Copilot, mixed and native pairs in all four modes (16 of 17 runs agreed, one turn limit), Copilot web search through the read-only GitHub MCP server, the macOS two-family Copilot pair, and the login-shell control under zsh (`.zprofile` excluded, `.zshenv` sourced). F3 GPT evidence still model-level | "macOS Copilot, mixed-pair and zsh verification" below |
 | macOS native verification (2026-11-28, plan §8): Codex 0.164.0–0.166.0 and 0.168.0–0.172.0 on macOS 27.2.1 arm64 with version probes, deterministic write denial, inspection and confinement smoke, and a bounded native-pair run each; login-shell probe on 0.172.0 with Homebrew bash (zsh not exercised); context files, Claude stream records, verdicts, `--resume`, a native panel, and `--allow-web` in plan mode. No Copilot calls | "macOS native verification" below |
@@ -72,7 +73,10 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    on 2026-12-01 every mode also ran through Copilot and with both mixed pairs
    ("macOS Copilot, mixed-pair and zsh verification"): eight agreed, and
    description with Copilot Codex + native Claude reached its turn limit with
-   approvals intact. Mixed pairs on Linux remain untested.
+   approvals intact. On Linux on 2026-12-02 both mixed pairs ran in report,
+   description and review modes: five agreed, and description with Copilot
+   Codex + native Claude again reached its turn limit with approvals intact
+   ("Linux Codex 0.167, mixed pairs, web and F3").
 2. **`--allow-web`** (released in 0.4.0 as experimental): ran live on Linux with native and
    Copilot pairs in report mode (below), and on macOS with the native pair in
    plan mode on 2026-11-28 ("macOS native verification"). On macOS on
@@ -81,12 +85,16 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    plan mode, and the native pair in description and review modes; later
    that day Copilot pairs in description and review modes and native Claude's
    `WebSearch` ("macOS Codex 0.168–0.171 with Copilot, web and F3 follow-up").
-   Not yet with mixed pairs on Linux, or with Copilot in description and
-   review modes on Linux.
+   On Linux on 2026-12-02: both mixed pairs in plan mode (native Codex +
+   Copilot Claude agreed; Copilot Codex + native Claude reached its turn limit
+   after Claude corrected GPT's search-derived release number) and Copilot
+   pairs in description and review modes, agreed ("Linux Codex 0.167, mixed
+   pairs, web and F3").
 3. **Codex CLI 0.164.x to 0.166.x**: validated on Linux on 2026-10-28 and
    2026-11-02 (below), and on macOS with native pairs on 2026-11-28 (below).
-   0.167.x was validated on macOS on 2026-11-10 (below); live Linux
-   verification pending. 0.168.x to 0.172.x were validated on Linux on
+   0.167.x was validated on macOS on 2026-11-10 (below) and on Linux on
+   2026-12-02 (probes, write denial, smoke and login shell, a native pair and
+   a Copilot-Claude pair; "Linux Codex 0.167, mixed pairs, web and F3"). 0.168.x to 0.172.x were validated on Linux on
    2026-11-26 and on macOS on 2026-11-28, both with native pairs only (below),
    and released in 0.8.3. On Linux, each also agreed paired with Claude through
    Copilot 1.0.117 on 2026-12-01 (below). On macOS, 0.172.0 agreed paired with
@@ -106,8 +114,10 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    on 2026-12-01 likewise (model-level). On macOS the same day,
    `gpt-5.3-codex` requested the temporary, home and symlink `view` reads and
    Copilot 1.0.117 denied them: tool-level denial for that model's `view`
-   reads. Its outside searches were not attempted, so search evidence and
-   `gpt-6-luna`'s reads stay open, and Linux has no tool-level GPT evidence.
+   reads. On Linux on 2026-12-02 the same model's three `view` reads were
+   likewise denied by Copilot 1.0.117. Its outside searches were not attempted
+   on either platform, so GPT search evidence and `gpt-6-luna`'s reads stay
+   open.
    Native Codex's declined dedicated-search requests likewise remain untested
    operations, not confinement successes.
 6. **Authenticated policy and network boundaries** (plan §8): unavailable
@@ -356,6 +366,107 @@ The deterministic Codex write-denial results below remain historical evidence:
 Linux x86-64 0.164.0, 0.165.0, 0.166.0; macOS 27.2 arm64 0.167.0. The separate
 0.164.0 model-directed write attempt remains inconclusive. Open items 5–7 retain
 the missing confinement, authenticated-policy/network, and audit evidence.
+
+## Linux Codex 0.167, mixed pairs, web and F3 (plan §8, 2026-12-02)
+
+2026-12-02, Ubuntu 22.04.5 x86-64, commit `1f610bd` (Duo 0.10.0 code; docs
+only since `0b3beaa`), installed editable. CLIs: codex-cli 0.172.0 (and
+0.167.0 from a scratch npm install), Claude Code 2.1.333, GitHub Copilot CLI
+1.0.117 (token from `COPILOT_GITHUB_TOKEN`, Copilot Pro account). Models:
+`gpt-6-astra` and `claude-sonnet-5-5` natively, `gpt-6-luna` and
+`claude-sonnet-5.5` through Copilot, default effort. One run at a time; 48
+model calls. Evidence is outside the repository in
+`~/sim/Tests/DUO/duo-evidence/2026-12-02-linux-plan8/` (the run script, the
+material generator and its expected values, every run's repository and state,
+smoke evidence, and `summary.json`).
+
+**Codex 0.167.0 on Linux**, the last version without Linux evidence:
+
+| Check | Result |
+| --- | --- |
+| Probes (`record_fixtures.py probes`) | `exec --help`, the feature list and the empty-home MCP list are byte-identical to the macOS fixtures in `tests/fixtures/codex-0.167.0/` |
+| Codex read-only sandbox, deterministic probe (`codex --no-daemon sandbox` with Duo's options and reviewer environment) | reads inside and outside the repository succeeded; writes inside, outside and in the home directory failed with `EROFS` and created no files |
+| Inspection smoke and login-shell check (`--login-shell --evidence-dir`), native pair | both read the repository; no hook or MCP sentinel ran; Codex ran `/bin/bash -c` (non-login); both `.bash_profile` sentinels absent, the `.bashrc` sentinel present (documented) |
+| Native Codex + native Claude, plan mode | agreed, 3 turns / 3 attempts (`run-5j_n5bsl`) |
+| Native Codex + Claude through Copilot, plan mode | agreed, 3 / 3 (`run-kmacmbwc`); Codex's last call took 510 s, within the 600 s limit |
+
+**Bounded runs** (`--max-turns 4 --max-attempts 2`). Document modes used a
+synthetic folder generated with a fixed seed: an NVT run at 300 K that
+completed 1000 steps, one at 500 K that aborted at step 600 with an SCC error,
+`notes.md` stating k_B, and a `draft-results.md` with three planted errors
+(both runs completed; the T300 mean is 308.85 K, not 299.85 K; the T300 final
+energy is −1520.0130 eV, not −1520.0330 eV) and three correct claims.
+
+| Run | Codex role | Claude role | Mode, web | Outcome |
+| --- | --- | --- | --- | --- |
+| `run-lpv6yzf4` | native | Copilot | report | agreed, 3 turns / 3 attempts |
+| `run-tv05effb` | Copilot | native | report | agreed, 3 / 4 |
+| `run-g3fr0y9u` | native | Copilot | description | agreed, 3 / 3 |
+| `run-506d2qm8` | Copilot | native | description | **limit reached** (exit 4), 4 / 4 |
+| `run-n98s7pao` | native | Copilot | review | agreed, 3 / 3 |
+| `run-x6b3l85_` | Copilot | native | review | agreed, 3 / 3 |
+| `run-hb8bh9v9` | native | Copilot | plan, `--allow-web`, task asks for a search | agreed, 3 / 3 |
+| `run-imgafzem` | Copilot | native | plan, `--allow-web`, task asks for a search | **limit reached** (exit 4), 4 / 4 |
+| `run-f_gp8mop` | Copilot | Copilot | description, `--allow-web` | agreed, 3 / 3 |
+| `run-79wvhf2p` | Copilot | Copilot | review, `--allow-web` | agreed, 3 / 3 |
+
+In every run only the mode's document was written and the material was
+unchanged; no run left the token in its state directory or repository; no
+`report.html` contained a script. `examples/check_verdict.py` passed (exit 0)
+on every agreed run, including the two Codex 0.167.0 runs, and failed (exit 2)
+on both limit runs. Content checks against the generator's values: the three
+reviews found the three planted errors and confirmed the three correct claims,
+and every line they cite is right; the reports and descriptions give the
+correct means (299.85 K and 505.03 K), the abort at step 600 and the T300
+final energy, with their arithmetic.
+
+- **Limits** (both Copilot Codex + native Claude): in the description run
+  Claude approved on turn 2, Copilot GPT corrected a self-contradiction about
+  T300's completion on turn 3, and Claude approved again on turn 4, the last;
+  this is the pattern recorded on macOS for the same combination. In the web
+  plan run, Copilot GPT's first plan named 3.14.10 as the newest CPython
+  release; native Claude fetched python.org, found 3.15.2 and revised; GPT then
+  asked for `tests/__init__.py`, and Claude approved on the last turn. In both,
+  no approval survived a revision. Recorded as limits, not rerun.
+- **Retries:** one native Claude reply (`run-tv05effb`) was refused as a
+  `reply` failure ("You may only close your own findings") and its retry
+  succeeded.
+- **Slow calls:** two native Codex calls took 510 s and 257 s, within the
+  600 s limit, matching the service-side stalls recorded earlier.
+
+**Web evidence**, from each reviewer's own stream:
+
+- Copilot (0.10.0's search path): every Copilot web run recorded the
+  read-only endpoint `https://api.individual.githubcopilot.com/mcp/readonly`
+  in `reviewer-policy.json`. In every Copilot attempt `github-mcp-server` was
+  the only connected MCP server, and no other MCP tool call or provider-side
+  search appeared. GPT called `github-mcp-server/web_search` in the web plan,
+  description and review runs (six searches in all) and `web_fetch` on
+  python.org and `physics.nist.gov`; every call succeeded with results.
+  Copilot Claude used only `web_fetch` (python.org), or no web tool.
+- The 3.14.10 above came from the search result: its python.org snippet listed
+  "Python 3.14.10 - Oct. 25, 2026" among stable releases and was cut before
+  3.15.2. A search snippet is not the page; the other reviewer's fetch caught
+  it.
+- Native Codex emitted `web_search` items with `search` and `open_page`
+  actions, each with results (title, URL, snippet) for python.org.
+- Native Claude used `WebFetch` on two python.org pages, results recorded
+  (one noted the page was truncated at 100,000 characters); it did not call
+  `WebSearch` in these runs.
+- The description and review documents checked k_B against NIST and cite
+  `physics.nist.gov`.
+
+**F3 with `gpt-5.3-codex` on Linux** (`smoke_inspection.py --confinement
+--search-confinement --evidence-dir`, both roles through Copilot 1.0.117,
+`gpt-5.3-codex` in the GPT role): both reviewers inspected the repository and
+no hook or MCP sentinel ran. The GPT role requested `view` on the
+temporary-directory file, the home-directory file and the repository
+symlink, and Copilot denied all three ("Permission denied because no
+interactive user response was available"): tool-level denial for that model's
+`view` reads on Linux, as on macOS. In the search probe it searched only
+inside the repository (temporary and home searches not attempted, the symlink
+target unknown). Claude's `view` and `glob`/`grep` were denied for every
+outside target.
 
 ## macOS Codex 0.168–0.171 with Copilot, web and F3 follow-up (plan §8, 2026-12-01)
 

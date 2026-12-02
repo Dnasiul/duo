@@ -34,6 +34,16 @@
   set inside the boundary. The policy adds about 5 ms per launch. The
   separate-account candidate was skipped by owner decision, so native Codex
   has no supported macOS mechanism.
+- Linux plan §8 follow-up (2026-12-02, docs only; `docs/STATUS.md`): Codex
+  0.167.0 on Linux (probes identical to the macOS fixtures, `EROFS` write
+  denial, smoke and bash login shell, native and Copilot-Claude pairs agreed);
+  both mixed pairs in report, description and review modes; `--allow-web` with
+  both mixed pairs in plan mode and Copilot pairs in description and review
+  modes. 10 of 12 bounded runs agreed; two Copilot Codex + native Claude runs
+  reached their turn limits with approvals intact, one after native Claude
+  corrected a release number Copilot GPT took from a truncated search snippet.
+  With `gpt-5.3-codex`, Copilot denied its outside `view` reads on Linux too;
+  GPT search evidence stays open.
 
 ## 0.10.0 (2026-12-01)
 
