@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "duo-plan"
-version = "0.10.2"
+version = "0.11.0"
 description = "Alternate Codex and Claude reviews of a plan or document until both approve"
 readme = "README.md"
 license = "MIT"
