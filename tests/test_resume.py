@@ -539,8 +539,8 @@ class ResumeTests(Fixture):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_signal_before_graph_invocation_still_has_checkpoint(self):
-        with patch('duo.cli.build_graph', side_effect=KeyboardInterrupt()):
+    def test_signal_before_the_review_loop_still_has_checkpoint(self):
+        with patch('duo.cli.run_reviews', side_effect=KeyboardInterrupt()):
             path = self.paused([KeyboardInterrupt()])
         self.assertTrue((path / 'checkpoint.json').exists())
         code, summary, _, _ = self.resume(path)
@@ -593,7 +593,7 @@ class ResumeTests(Fixture):
     def test_interrupt_after_preflight_on_resume_keeps_original_deadline(self):
         path = self.paused()
         before = self.record(path)['deadline']
-        with patch('duo.cli.build_graph', side_effect=KeyboardInterrupt()):
+        with patch('duo.cli.run_reviews', side_effect=KeyboardInterrupt()):
             code, summary, _, _ = self.resume(path)
         self.assertEqual(code, 130, summary)
         self.assertEqual(self.record(path)['deadline'], before)
@@ -621,25 +621,21 @@ class ResumeTests(Fixture):
         self.assertEqual((path / 'versions.json').read_bytes(), before)
 
     def test_resume_startup_failure_leaves_approvals_cleared_and_run_resumable(self):
-        for stage in ('budget', 'graph'):
-            with self.subTest(stage=stage):
-                path = self.paused()
-                target = ('duo.cli.Reviewer.check_startup_budget' if stage == 'budget'
-                          else 'duo.cli.build_graph')
-                with patch(target, side_effect=RunError('Startup rejected')):
-                    code, summary, adapter, _ = self.resume(path)
-                self.assertEqual(code, 1, summary)
-                self.assertIn('Startup rejected', summary['message'])
-                adapter.assert_not_called()
-                checkpoint = self.record(path)
-                self.assertEqual(checkpoint['approval_epoch'], 1)
-                self.assertEqual(checkpoint['status'], 'running')
-                self.assertEqual(checkpoint['state']['approved'], [])
-                self.assertEqual(self.record(path, 'state.json'), checkpoint['state'])
-                self.assertFalse((path / 'result.json').exists())
-                self.assertFalse((path / 'error.json').exists())
-                code, summary, _, _ = self.resume(path)
-                self.assertEqual(code, 0, summary)
+        path = self.paused()
+        with patch('duo.cli.Reviewer.check_startup_budget', side_effect=RunError('Startup rejected')):
+            code, summary, adapter, _ = self.resume(path)
+        self.assertEqual(code, 1, summary)
+        self.assertIn('Startup rejected', summary['message'])
+        adapter.assert_not_called()
+        checkpoint = self.record(path)
+        self.assertEqual(checkpoint['approval_epoch'], 1)
+        self.assertEqual(checkpoint['status'], 'running')
+        self.assertEqual(checkpoint['state']['approved'], [])
+        self.assertEqual(self.record(path, 'state.json'), checkpoint['state'])
+        self.assertFalse((path / 'result.json').exists())
+        self.assertFalse((path / 'error.json').exists())
+        code, summary, _, _ = self.resume(path)
+        self.assertEqual(code, 0, summary)
 
     def test_segment_checkpoint_survives_crash_before_audit_write(self):
         path = self.paused()
@@ -655,10 +651,9 @@ class ResumeTests(Fixture):
         code, summary, _, _ = self.resume(path)
         self.assertEqual(code, 0, summary)
 
-    def test_resume_graph_error_does_not_restore_historical_approvals(self):
+    def test_resume_review_loop_error_does_not_restore_historical_approvals(self):
         path = self.paused()
-        with patch('duo.cli.build_graph') as build:
-            build.return_value.invoke.side_effect = RunError('Graph failed')
+        with patch('duo.cli.run_reviews', side_effect=RunError('Review loop failed')):
             code, summary, _, _ = self.resume(path)
         self.assertEqual(code, 1, summary)
         self.assertEqual(self.record(path)['status'], 'error')

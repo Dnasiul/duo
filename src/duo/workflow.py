@@ -89,7 +89,7 @@ def stage_findings(state: State, result: dict, agent: str, attempt: int,
 
 
 class Reviewer:
-    """A LangGraph node; the adapter and clock are injectable for offline tests."""
+    """One review turn per call; the adapter and clock are injectable for offline tests."""
 
     def __init__(self, config: Config, adapter: Callable, plan: PlanFile, store: RunStore,
                  progress: Callable | None = None, clock: Callable = time.monotonic,
@@ -279,16 +279,24 @@ class Reviewer:
             self.on_review(state["turns"], turn, previous_plan, state["plan"])
 
 
-def build_graph(reviewer: Reviewer):
-    try:
-        from langgraph.graph import END, START, StateGraph
-    except ImportError as exc:
-        raise RunError("LangGraph is unavailable. Install duo-plan with Python 3.11 or newer") from exc
-    builder = StateGraph(State)
-    builder.add_node("review", reviewer)
-    builder.add_edge(START, "review")
-    builder.add_conditional_edges(
-        "review", lambda state: "review" if state["status"] == "running" else END,
-        {"review": "review", END: END},
-    )
-    return builder.compile()
+def run_reviews(reviewer: Reviewer, state: State) -> State:
+    """Call the reviewer until the run leaves the "running" status.
+
+    The reviewer runs at least once, then again while the status is "running".
+    Each call is one turn (with its own attempts) or a terminal outcome; the
+    reviewer enforces --max-turns itself, so the step bound is only a backstop
+    against a reviewer that never finishes. Only State keys are passed and
+    returned, so the result has exactly the documented fields.
+    """
+    keys = tuple(State.__annotations__)
+
+    def fields(value) -> State:
+        return {key: value[key] for key in keys}  # type: ignore[return-value]
+
+    current = fields(state)
+    limit = reviewer.config.max_turns + 5
+    for _ in range(limit):
+        current = fields(reviewer(current))
+        if current["status"] != "running":
+            return current
+    raise RunError(f"Review loop did not finish within {limit} steps")

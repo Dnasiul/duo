@@ -25,9 +25,6 @@ class RunTestsScriptTests(unittest.TestCase):
         self.runner = self.scripts / "run_tests.py"
         shutil.copyfile(SCRIPT, self.runner)
         # -E -S below ignores ambient Python paths and installed packages.
-        # A local stub satisfies only the runner's dependency presence check.
-        self.langgraph = self.scripts / "langgraph.py"
-        self.langgraph.write_text("", encoding="utf-8")
 
     def write_test(self, body, name="test_sample.py"):
         (self.tests / name).write_text(
@@ -87,14 +84,6 @@ class RunTestsScriptTests(unittest.TestCase):
                 result = self.invoke()
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("FAILED (errors=1)", result.stdout)
-
-    def test_missing_langgraph_fails_before_running_tests(self):
-        self.langgraph.unlink()
-        self.write_test("self.fail('suite must not run')")
-        result = self.invoke()
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("LangGraph is not installed", result.stdout)
-        self.assertNotIn("suite must not run", result.stdout)
 
     def test_runner_does_not_add_src_to_import_path(self):
         src = self.root / "src"

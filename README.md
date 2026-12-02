@@ -1,6 +1,6 @@
 # Duo
 
-Duo alternates Codex CLI and Claude Code reviews of `plan.md` using LangGraph.
+Duo alternates Codex CLI and Claude Code reviews of `plan.md`.
 It drafts an absent plan, applies validated revisions, and stops when both agents
 explicitly approve the same unchanged version. Every revision clears approvals.
 With `--mode`, the same read-only loop produces an analysis report, a folder
@@ -44,18 +44,14 @@ selected reviewer backends. By default these are the `codex` and `claude` CLIs;
 either reviewer can instead use GitHub Copilot CLI. See
 [Supported deployment](#supported-deployment) for tested versions.
 
-To install the tested dependency versions into a fresh virtual environment:
+Duo uses only the Python standard library; it has no runtime dependencies. To
+install it into a fresh virtual environment:
 
 ```sh
 python3 -m venv ~/.venvs/duo
-~/.venvs/duo/bin/python -m pip install -c constraints.txt .
+~/.venvs/duo/bin/python -m pip install .
 ~/.venvs/duo/bin/duo --help
 ```
-
-`pyproject.toml` declares the supported dependency ranges; `constraints.txt`
-pins the exact versions CI tests on every Python version. Without `-c
-constraints.txt`, pip installs the newest versions within those ranges, which CI
-also exercises but which are not part of a tested release.
 
 Releases are published on GitHub only, as a wheel and source distribution with
 SHA-256 checksums; install a downloaded wheel the same way, replacing `.` with
@@ -99,8 +95,8 @@ allowlisted with explicit additions, and the credential check is best-effort.
 | --- | --- | --- |
 | Operating system | macOS on Apple silicon (live runs and CI); Ubuntu 22.04 on x86-64 (live runs); Ubuntu (CI) | Other Linux distributions: CI only; Windows is unsupported |
 | Python | 3.11, 3.12, 3.13, 3.14 (CI on both systems) | Older versions are unsupported |
-| Dependencies | `constraints.txt` | Newest versions within `pyproject.toml` ranges (CI checks them, untested for release) |
-| Codex CLI | 0.162.1 to 0.172.x (0.164.0 to 0.166.0 and 0.168.0 to 0.172.0 live on Linux and macOS, native pairs; 0.168.0 to 0.172.0 also with a Copilot Claude reviewer on Linux and macOS; 0.167.0 live on macOS) | 0.167.x live on Linux pending; other versions only with `--allow-untested-cli` |
+| Dependencies | None at runtime (standard library only; a test and the release check enforce it) | — |
+| Codex CLI | 0.162.1 to 0.172.x (0.164.0 to 0.166.0 and 0.168.0 to 0.172.0 live on Linux and macOS, native pairs; 0.168.0 to 0.172.0 also with a Copilot Claude reviewer on Linux and macOS; 0.167.0 live on Linux and macOS) | Other versions, only with `--allow-untested-cli` |
 | Claude Code | 2.1.x from 2.1.296 | Other versions, only with `--allow-untested-cli` |
 | Copilot CLI | 1.0.x from 1.0.95 (1.0.105, 1.0.114 and 1.0.117 live on Linux; 1.0.117 on macOS) | Other versions, only with `--allow-untested-cli` |
 | Backends | All four native/Copilot combinations (live runs on Linux and macOS) | — |
@@ -586,7 +582,7 @@ Each run has a private directory containing:
 
 A proposal snapshot may exist even when publishing it to `plan.md` failed.
 Audit files contain task and repository-derived content. They are local records,
-not resumable LangGraph checkpoints, and are never deleted automatically.
+not the checkpoints `--resume` uses, and are never deleted automatically.
 Snapshots save the reviewed document, not every inspected file or page. File and
 web tool evidence depends on emitted CLI logs and may be incomplete. Native
 Claude uses `--output-format stream-json --verbose`; `stdout.log` retains emitted
@@ -980,15 +976,15 @@ The tests use standard-library `unittest` and fake CLI executables, so they make
 no model calls and require no credentials:
 
 ```sh
-micromamba run -n duo python -m pip install -c constraints.txt .
+micromamba run -n duo python -m pip install .
 micromamba run -n duo python scripts/run_tests.py
 ```
 
 Run these commands from the repository root against the installed package.
 The runner also works from `tests/` as `python ../scripts/run_tests.py`, or
 from any directory using its absolute path. It rejects empty suites, failures,
-errors, skips, and missing LangGraph; the acceptance suite requires real
-LangGraph integration tests to execute.
+errors, and skips, so every test, including the review-loop acceptance tests,
+must run.
 The suite covers approval invalidation, retries, deadlines, malformed responses,
 verbatim inputs, reviewer policy, CLI response formats, process cleanup, file
 conflicts, write/flush/fsync/chmod/replace failures, exits, and document modes
@@ -1002,19 +998,13 @@ checks, so the fake CLIs cannot drift from real formats unnoticed. See
 CI (`.github/workflows/ci.yml`) runs on Ubuntu with Python 3.11 to 3.14 and on
 macOS with Python 3.11 and 3.14, the oldest and newest supported versions
 (hosted macOS runners are scarce). It builds the wheel and the source
-distribution, installs each into a clean environment with `constraints.txt`, and
-runs the suite against the installed package with `scripts/run_tests.py`. CI
-already invoked the runner from the correct `tests/` directory; the discovery
-fix does not imply that historical CI runs executed zero tests. A separate job
-tests the newest dependency versions allowed by `pyproject.toml`, and another
-runs `pip-audit` on the pinned versions. CI uses no reviewer credentials.
-
-To update the pinned versions, regenerate them with one interpreter per
-supported Python version, then let CI test them and review the audit:
-
-```sh
-python scripts/update_constraints.py python3.11 python3.12 python3.13 python3.14
-```
+distribution, installs each into a clean environment, and runs the suite
+against the installed package with `scripts/run_tests.py`. CI already invoked
+the runner from the correct `tests/` directory; the discovery fix does not imply
+that historical CI runs executed zero tests. CI uses no reviewer credentials.
+Releases through 0.10.2 depended on LangGraph and shipped a `constraints.txt`
+of tested versions, with CI jobs for the newest dependency versions and
+`pip-audit`; with no runtime dependencies, those are gone.
 
 The optional real-CLI smoke test creates a disposable Git repository containing
 harmless hook and MCP sentinels. It asks both reviewers to read a verification
@@ -1061,7 +1051,7 @@ accepted reason are left out. Review the file before sharing it.
 
 ## Implementation
 
-`src/duo/workflow.py` builds the LangGraph cycle. `adapters.py` runs the CLIs,
+`src/duo/workflow.py` runs the review loop, one turn per reviewer call. `adapters.py` runs the CLIs,
 `policy.py` defines their inspection configuration and checks advertised options
 and selected metadata,
 `models.py` validates the shared response contract, `prompts.py` builds review

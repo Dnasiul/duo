@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Duo no longer depends on LangGraph, or on any package outside the Python
+  standard library. The review loop was a one-node LangGraph graph; it is now
+  a plain loop (`run_reviews` in `src/duo/workflow.py`) with the same behavior:
+  the reviewer runs at least once and then while the run's status is
+  `running`, only the documented state fields pass in and out, and the same
+  `--max-turns` + 5 step bound stops a reviewer that never finishes. Install
+  with a plain `pip install`; the 35 packages LangGraph pulled in are gone.
+- `constraints.txt` and `scripts/update_constraints.py` are removed, and so are
+  the CI jobs that tested the newest dependency versions and ran `pip-audit`:
+  there are no runtime dependencies to pin or audit. Releases ship the wheel,
+  the source distribution and `SHA256SUMS`. A test checks that `pyproject.toml`
+  declares no dependencies and that `src/duo` imports only the standard
+  library, and `scripts/release.py` refuses a wheel that declares any.
+- `scripts/run_tests.py` no longer checks for LangGraph.
+
 ## 0.10.2 (2026-12-02)
 
 ### Fixed

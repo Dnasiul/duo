@@ -1,7 +1,7 @@
 """Run the offline suite strictly: empty suites, failures, errors, and skips fail.
 
-Tests skip themselves when LangGraph is missing; a release check must not pass
-that way. Run against an installed package, from the repository root:
+A release check must not pass with tests skipped. Run against an installed
+package, from the repository root:
 
   python scripts/run_tests.py
 
@@ -10,16 +10,12 @@ tests/ with ``python ../scripts/run_tests.py`` or by absolute path also works.
 """
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 import sys
 import unittest
 
 
 def main() -> int:
-    if importlib.util.find_spec("langgraph") is None:
-        print("LangGraph is not installed; the workflow tests cannot run", file=sys.stderr)
-        return 1
     tests = Path(__file__).resolve().parents[1] / "tests"
     suite = unittest.TestLoader().discover(str(tests))
     if suite.countTestCases() == 0:

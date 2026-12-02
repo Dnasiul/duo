@@ -199,19 +199,23 @@ remains over the limit after deletion.
 
 ## Rollback
 
-Each release is tested with the `constraints.txt` from the same revision. To roll
-back, install the previous release (its wheel, or the source at its tag) with that
-release's constraints into a fresh environment:
+To roll back, install the previous release (its wheel, or the source at its tag)
+into a fresh environment:
 
 ```sh
 git clone --branch <previous-tag> https://github.com/Dnasiul/duo.git duo-previous
 python3 -m venv ~/.venvs/duo-previous
-~/.venvs/duo-previous/bin/python -m pip install -c duo-previous/constraints.txt ./duo-previous
+~/.venvs/duo-previous/bin/python -m pip install ./duo-previous
 ```
 
-Or download the previous release's wheel, `SHA256SUMS`, and `constraints.txt` from
-its GitHub release, check the wheel with `sha256sum --ignore-missing -c SHA256SUMS`
-(`shasum -a 256` on macOS), and install the wheel with `-c constraints.txt`.
+Or download the previous release's wheel and `SHA256SUMS` from its GitHub
+release, check the wheel with `sha256sum --ignore-missing -c SHA256SUMS`
+(`shasum -a 256` on macOS), and install the wheel.
+
+Releases through 0.10.2 depend on LangGraph and ship a `constraints.txt` with the
+dependency versions they were tested with. To roll back to one of them, add
+`-c constraints.txt` (from that tag or release) to the install command, so pip
+installs those tested versions rather than the newest ones.
 
 Plans and audit runs are plain files and stay compatible across versions; no
 migration is needed. If a reviewer CLI upgrade caused the problem, reinstall the

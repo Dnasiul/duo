@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import replace
-import importlib.util
 import io
 import json
 import math
@@ -22,7 +21,7 @@ from duo.models import (MAX_TEXT_BYTES, SECRET_PATTERNS, AgentError, Config, Run
 from duo.policy import CODEX_DISABLED
 from duo.prompts import build_prompt, revision_diff
 from duo.storage import content_hash, PlanFile, RunStore, atomic_write, read_input, run_lock
-from duo.workflow import Reviewer, build_graph, initial_state
+from duo.workflow import Reviewer, initial_state, run_reviews
 
 
 def response(decision, plan="", reason="Review complete", *, findings=None, finding_updates=None):
@@ -295,14 +294,39 @@ class WorkflowTests(Fixture):
         self.assertEqual(node(state)["status"], "blocked")
         adapter.assert_not_called()
 
-    @unittest.skipUnless(importlib.util.find_spec("langgraph"), "LangGraph dependency not installed")
-    def test_real_langgraph_loop(self):
+    def test_review_loop_runs_to_agreement(self):
         node, state, _ = self.node([
             response("revise", "Plan"), response("approve"), response("approve"),
         ])
-        result = build_graph(node).invoke(state, {"recursion_limit": 17})
+        result = run_reviews(node, state)
         self.assertEqual(result["status"], "agreed")
         self.assertEqual(result["turns"], 3)
+
+    def test_review_loop_contract(self):
+        node, state, _ = self.node([])
+        calls = []
+
+        def reviewer(value):
+            calls.append(dict(value))
+            return {**value, "status": "blocked", "extra": "dropped"}
+        reviewer.config = node.config
+        original = dict(state)
+        # Runs once even when the incoming status is terminal, as the graph did.
+        result = run_reviews(reviewer, {**state, "status": "agreed", "unrelated": 1})
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("unrelated", calls[0])
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(set(result), set(original))
+        self.assertEqual(state, original)
+
+        def endless(value):
+            calls.append(None)
+            return dict(value)
+        endless.config = node.config
+        calls.clear()
+        with self.assertRaisesRegex(RunError, "did not finish within"):
+            run_reviews(endless, state)
+        self.assertEqual(len(calls), node.config.max_turns + 5)
 
 
 class ContractTests(Fixture):
@@ -995,7 +1019,6 @@ class CLITests(Fixture):
     def test_machine_readable_outcomes_and_exit_codes(self):
         for status, code in (("agreed", 0), ("blocked", 3), ("limit_reached", 4), ("error", 1)):
             with self.subTest(status=status):
-                fake_graph = Mock()
                 result = initial_state("Task", "", "", self.config)
                 result.update(status=status, plan="Draft", turns=2, attempts=2,
                               approved=["codex", "claude"] if status == "agreed" else [],
@@ -1004,20 +1027,19 @@ class CLITests(Fixture):
                                         "timestamp": "2026-11-23T00:00:00+00:00"}
                                        for role in ("codex", "claude")],
                               error="" if status != "error" else "Failed")
-                fake_graph.invoke.return_value = result
                 out = io.StringIO()
-                with patch("duo.cli.build_graph", return_value=fake_graph), \
+                with patch("duo.cli.run_reviews", return_value=result), \
                      patch.object(CLIAdapter, "preflight", return_value={}), redirect_stdout(out):
                     self.assertEqual(main(self.arguments()), code)
                 self.assertEqual(json.loads(out.getvalue())["status"], status)
 
     def test_keyboard_interrupt_returns_130(self):
         out = io.StringIO()
-        with patch("duo.cli.build_graph", side_effect=KeyboardInterrupt), redirect_stdout(out):
+        with patch("duo.cli.run_reviews", side_effect=KeyboardInterrupt), \
+             patch.object(CLIAdapter, "preflight", return_value={}), redirect_stdout(out):
             self.assertEqual(main(self.arguments()), 130)
         self.assertIn("Interrupted", json.loads(out.getvalue())["message"])
 
-    @unittest.skipUnless(importlib.util.find_spec("langgraph"), "LangGraph dependency not installed")
     def test_sigterm_stops_reviewer_and_returns_143(self):
         import signal, time
         marker = self.root / "reviewer.pid"
@@ -1057,11 +1079,11 @@ time.sleep(60)
     def test_signal_handlers_are_restored(self):
         import signal
         before = signal.getsignal(signal.SIGTERM)
-        with patch("duo.cli.build_graph", side_effect=KeyboardInterrupt), redirect_stdout(io.StringIO()):
+        with patch("duo.cli.run_reviews", side_effect=KeyboardInterrupt), \
+             patch.object(CLIAdapter, "preflight", return_value={}), redirect_stdout(io.StringIO()):
             main(self.arguments())
         self.assertIs(signal.getsignal(signal.SIGTERM), before)
 
-    @unittest.skipUnless(importlib.util.find_spec("langgraph"), "LangGraph dependency not installed")
     def test_effort_options_reach_agents_and_audit(self):
         binary = self.executable("effort-agent", '''import json, pathlib, sys
 if '--version' in sys.argv:
@@ -1098,7 +1120,6 @@ else:
                     main(self.arguments() + [flag, "typo"])
                 self.assertEqual(caught.exception.code, 2)
 
-    @unittest.skipUnless(importlib.util.find_spec("langgraph"), "LangGraph dependency not installed")
     def test_conversation_is_opt_in_and_keeps_json_clean(self):
         for enabled in (False, True):
             with self.subTest(show_conversation=enabled):
@@ -1145,7 +1166,6 @@ else:
                     for reply in replies:
                         self.assertNotIn(reply["reason"], transcript)
 
-    @unittest.skipUnless(importlib.util.find_spec("langgraph"), "LangGraph dependency not installed")
     def test_conversation_displays_blocked_question(self):
         (self.repo / "plan.md").write_text("Existing plan")
         output, conversation = io.StringIO(), io.StringIO()
@@ -1157,7 +1177,6 @@ else:
         self.assertIn("--- Turn 1: codex [blocked] ---\nWhich database?", conversation.getvalue())
         self.assertNotIn("Plan diff:", conversation.getvalue())
 
-    @unittest.skipUnless(importlib.util.find_spec("langgraph"), "LangGraph dependency not installed")
     def test_conversation_shows_existing_plan_revision_without_final_newline(self):
         (self.repo / "plan.md").write_text("Old")
         output, conversation = io.StringIO(), io.StringIO()

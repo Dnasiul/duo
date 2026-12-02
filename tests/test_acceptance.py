@@ -19,7 +19,7 @@ from duo.cli import main, outcome, emit
 from duo.models import AgentError, SCHEMA, validate_payload, validate_review
 from duo.prompts import build_prompt
 from duo.storage import PlanFile
-from duo.workflow import build_graph, initial_state
+from duo.workflow import initial_state, run_reviews
 
 
 class AcceptanceTests(Fixture):
@@ -90,7 +90,7 @@ class AcceptanceTests(Fixture):
             with self.subTest(plan=plan, start=start, expected=expected):
                 (self.repo / 'plan.md').unlink(missing_ok=True)
                 node, state, adapter = self.node(replies, plan=plan, start=start, max_turns=limit)
-                result = build_graph(node).invoke(state, {'recursion_limit': limit + 5})
+                result = run_reviews(node, state)
                 self.assertEqual(result['status'], expected)
                 agents = [call.args[0] for call in adapter.call_args_list]
                 self.assertEqual(agents, [start if n % 2 == 0 else ('claude' if start == 'codex' else 'codex') for n in range(limit)])
@@ -151,7 +151,7 @@ class AcceptanceTests(Fixture):
                             patch.object(node.plan_file, 'write') as publish, \
                             patch.object(node.store, 'snapshot') as snapshot, \
                             patch.object(node.store, 'event') as event:
-                        result = build_graph(node).invoke(state)
+                        result = run_reviews(node, state)
                     validate.assert_called_once_with(payload, 'Old')
                     self.assertEqual(result['status'], 'limit_reached')
                     self.assertEqual(result['error'], 'Run time limit reached')

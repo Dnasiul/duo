@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "duo-plan"
 version = "0.10.2"
-description = "Alternate Codex and Claude plan reviews with LangGraph"
+description = "Alternate Codex and Claude reviews of a plan or document until both approve"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -20,7 +20,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
 ]
-dependencies = ["langgraph>=1.0,<2"]
+dependencies = []
 
 [project.scripts]
 duo = "duo.cli:main"

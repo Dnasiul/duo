@@ -23,7 +23,7 @@ from .report import write_report
 from .storage import (PlanFile, RunStore, capture_context, load_blocked_source, read_input,
                       run_lock, timestamp, UserClarification)
 from .verdicts import write_verdict
-from .workflow import Reviewer, build_graph, initial_state
+from .workflow import Reviewer, initial_state, run_reviews
 
 EXIT_CODES = {"agreed": 0, "error": 1, "blocked": 3, "limit_reached": 4}
 
@@ -399,7 +399,6 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                                 absolute_deadline=time.monotonic() + max(0, (
                                     deadline - datetime.now(timezone.utc)).total_seconds()))
             reviewer.check_startup_budget(state)
-            graph = build_graph(reviewer)
             versions = adapter.preflight()
             if adapter.untested:
                 versions = {**versions, "untested": sorted(adapter.untested)}
@@ -411,7 +410,7 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 print("Warning: --allow-web gives reviewers web access; what they read can "
                       "reach the web through their queries and fetched URLs",
                       file=sys.stderr, flush=True)
-            result = graph.invoke(state, config={"recursion_limit": config.max_turns + 5})
+            result = run_reviews(reviewer, state)
             plan.check()
             journal.terminal(result)
             store.json("result.json", {**result, "untested_cli": adapter.untested})
@@ -431,7 +430,7 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
         summary = {"status": "error", "message": message}
         code = 128 + signum
     except Exception as exc:
-        # Includes setup, LangGraph, and storage failures; never signal success.
+        # Includes setup, review-loop, and storage failures; never signal success.
         summary = {"status": "error", "message": str(exc)}
         code = 1
     summary["latest_review"] = latest_review
@@ -517,9 +516,8 @@ def resume(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 on_review=(lambda n, t, b, a: show_review(n, t, b, a, config.mode))
                 if args.show_conversation else None)
             reviewer.check_startup_budget(state)
-            graph = build_graph(reviewer)
             invoking = True
-            result = graph.invoke(state, config={"recursion_limit": config.max_turns + 5})
+            result = run_reviews(reviewer, state)
             plan.check()
             journal.terminal(result)
             store.json("result.json", {**result, "untested_cli": adapter.untested})

@@ -1,7 +1,6 @@
 # Keep the source distribution self-contained: its tests read these files.
 graft tests/fixtures
 include scripts/*.py
-include constraints.txt
 include CHANGELOG.md
 include examples/*.md
 include examples/*.sh

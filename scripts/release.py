@@ -3,12 +3,13 @@
   python3 scripts/release.py <commit> [--out DIR] [--python PY]
 
 From a clean clone of the commit, this builds the wheel and sdist with the
-pinned tools in scripts/build-requirements.txt, installs each into a fresh
-environment with constraints.txt, runs the offline suite from the installed
-package (strictly: nonempty, no failures, errors, or skips), runs `duo --help`
-and `duo-clean --help`, and checks the installed version and that the wheel's
-package files match the commit. It then writes the release files and SHA256SUMS
-to DIR/final and a release-notes template to DIR/notes.md.
+pinned tools in scripts/build-requirements.txt, checks that the wheel's
+package files match the commit and that it declares no runtime requirements
+(Duo uses only the standard library), installs each artifact into a fresh
+environment, runs the offline suite from the installed package (strictly:
+nonempty, no failures, errors, or skips), runs `duo --help` and `duo-clean
+--help`, and checks the installed version. It then writes the release files and
+SHA256SUMS to DIR/final and a release-notes template to DIR/notes.md.
 
 It needs Python 3.11 or newer, git, and network access to install packages; it
 never needs credentials, calls a model, or publishes anything. The release
@@ -64,6 +65,19 @@ def wheel_matches(wheel: Path, clone: Path) -> None:
         raise SystemExit(f"The wheel does not match the commit: {', '.join(differ)}")
 
 
+def wheel_has_no_requirements(wheel: Path) -> None:
+    """Duo's runtime is the standard library; the wheel must not pull in packages."""
+    with zipfile.ZipFile(wheel) as archive:
+        metadata = [name for name in archive.namelist()
+                    if name.endswith(".dist-info/METADATA") and name.count("/") == 1]
+        if len(metadata) != 1:
+            raise SystemExit("The wheel must contain exactly one METADATA file")
+        lines = archive.read(metadata[0]).decode("utf-8").splitlines()
+    required = [line for line in lines if line.lower().startswith("requires-dist:")]
+    if required:
+        raise SystemExit(f"The wheel declares runtime requirements: {'; '.join(required)}")
+
+
 def notes(version: str, commit: str, files: list[Path], sums: dict[str, str]) -> str:
     wheel = f"{PROJECT}-{version}-py3-none-any.whl"
     rows = "\n".join(f"| `{path.name}` | `{sums[path.name]}` |" for path in files)
@@ -84,7 +98,7 @@ Built from `{commit}` (tag `v{version}`) in a clean clone.
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS      # shasum -a 256 -c on macOS
 python3 -m venv ~/.venvs/duo
-~/.venvs/duo/bin/python -m pip install -c constraints.txt {wheel}
+~/.venvs/duo/bin/python -m pip install {wheel}
 ```
 
 Released under the MIT License.
@@ -93,7 +107,7 @@ Released under the MIT License.
 
 | Check | Result |
 | --- | --- |
-| CI (Ubuntu with Python 3.11–3.14, macOS with 3.11 and 3.14, wheel and sdist installed with `constraints.txt`, dependency audit, newest dependencies) | CI_RESULT |
+| CI (Ubuntu with Python 3.11–3.14, macOS with 3.11 and 3.14, wheel and sdist each installed into a clean environment) | CI_RESULT |
 | Installation test of these exact files | INSTALL_RESULT |
 | Drift check against recorded CLI fixtures | DRIFT_RESULT |
 | Live runs on the release candidate | LIVE_RESULT |
@@ -141,11 +155,11 @@ def main() -> int:
     if built != sorted([wheel.name, sdist.name]):
         raise SystemExit(f"Unexpected build output: {', '.join(built)}")
     wheel_matches(wheel, clone)
+    wheel_has_no_requirements(wheel)
 
     for artifact in (wheel, sdist):
         python = environment(out / f"env-{artifact.name}", args.python)
-        run(python, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
-            "-c", clone / "constraints.txt", artifact)
+        run(python, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", artifact)
         # The runner discovers tests relative to itself and does not add src/.
         run(python, "-B", "../scripts/run_tests.py", cwd=clone / "tests")
         installed = run(python, "-c", "import duo; print(duo.__version__)", capture=True)
@@ -156,8 +170,8 @@ def main() -> int:
 
     final = out / "final"
     final.mkdir()
-    files = [final / wheel.name, final / sdist.name, final / "constraints.txt"]
-    for source, target in zip((wheel, sdist, clone / "constraints.txt"), files):
+    files = [final / wheel.name, final / sdist.name]
+    for source, target in zip((wheel, sdist), files):
         shutil.copy2(source, target)
     sums = {path.name: sha256(path) for path in files}
     (final / "SHA256SUMS").write_text("".join(f"{sums[p.name]}  {p.name}\n" for p in files))

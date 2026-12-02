@@ -11,8 +11,8 @@ permissions:
 jobs:
   test:
     # Offline tests with fake CLIs; no reviewer credentials are used. Each
-    # artifact is installed into a clean environment with the tested
-    # dependency versions (constraints.txt) and tested from outside src/.
+    # artifact is installed into a clean environment (Duo has no runtime
+    # dependencies) and tested from outside src/.
     # macOS runs the oldest and newest supported Python only: hosted macOS
     # runners are scarce, and a job that waits too long for one is cancelled.
     strategy:
@@ -45,44 +45,11 @@ jobs:
             echo "::group::$artifact"
             env="$RUNNER_TEMP/env-$(basename "$artifact")"
             python -m venv "$env"
-            "$env/bin/python" -m pip install --disable-pip-version-check -c constraints.txt "$artifact"
-            # Strict: empty suites, failures, errors, skips, or missing LangGraph fail.
+            "$env/bin/python" -m pip install --disable-pip-version-check "$artifact"
+            # Strict: empty suites, failures, errors, or skips fail.
             (cd tests && "$env/bin/python" -B ../scripts/run_tests.py)
             "$env/bin/duo" --help > /dev/null
             "$env/bin/duo-clean" --help > /dev/null
             echo "::endgroup::"
           done
 
-  latest-dependencies:
-    # The newest releases within pyproject.toml's ranges, to see upstream
-    # breakage before regenerating constraints.txt.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - name: Install without constraints and test
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install .
-          cd tests && python -B ../scripts/run_tests.py
-
-  audit:
-    # Known vulnerabilities in the tested dependency versions.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - name: Audit constraints.txt
-        run: |
-          python -m pip install pip-audit
-          pip-audit --strict -r constraints.txt

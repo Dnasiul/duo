@@ -58,13 +58,27 @@ class ReleaseScriptTests(unittest.TestCase):
             with self.subTest(case=case), self.assertRaisesRegex(SystemExit, "does not match"):
                 self.check(files)
 
+    def test_wheel_must_not_declare_runtime_requirements(self):
+        self.release.wheel_has_no_requirements(self.wheel({}))
+        path = self.root / "duo_plan-1.0-py3-none-any.whl"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("duo_plan-1.0.dist-info/METADATA",
+                             "Name: duo-plan\nRequires-Dist: langgraph<2,>=1.0\n")
+        with self.assertRaisesRegex(SystemExit, "declares runtime requirements: Requires-Dist: langgraph"):
+            self.release.wheel_has_no_requirements(path)
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("duo/__init__.py", "")
+        with self.assertRaisesRegex(SystemExit, "exactly one METADATA"):
+            self.release.wheel_has_no_requirements(path)
+
     def test_notes_carry_the_commit_and_checksums(self):
-        files = [self.root / "duo_plan-1.0-py3-none-any.whl", self.root / "constraints.txt"]
-        sums = {"duo_plan-1.0-py3-none-any.whl": "a" * 64, "constraints.txt": "b" * 64}
+        files = [self.root / "duo_plan-1.0-py3-none-any.whl", self.root / "duo_plan-1.0.tar.gz"]
+        sums = {"duo_plan-1.0-py3-none-any.whl": "a" * 64, "duo_plan-1.0.tar.gz": "b" * 64}
         text = self.release.notes("1.0", "c" * 40, files, sums)
         self.assertIn(f"Built from `{'c' * 40}` (tag `v1.0`)", text)
-        self.assertIn(f"| `constraints.txt` | `{'b' * 64}` |", text)
-        self.assertIn("pip install -c constraints.txt duo_plan-1.0-py3-none-any.whl", text)
+        self.assertIn(f"| `duo_plan-1.0.tar.gz` | `{'b' * 64}` |", text)
+        self.assertIn("python -m pip install duo_plan-1.0-py3-none-any.whl", text)
+        self.assertNotIn("constraints", text)
 
 
 if __name__ == "__main__":
