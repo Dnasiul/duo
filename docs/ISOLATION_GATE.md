@@ -7,7 +7,9 @@ created from `main`. This record covers the feasibility gate only. The opt-in
 profile and plan §4 steps 2–5 have not been implemented. `plan.md` is unchanged.
 The Copilot Linux cell was rerun on 2026-12-01 after the account quota reset,
 at `main` `1e4015e` (see "Copilot: completed confined work after the quota
-reset"); the other cells keep their 2026-11-25 evidence.
+reset"); the other cells keep their 2026-11-25 evidence. The macOS `sandbox-exec`
+candidate was evaluated on 2026-12-01 and 2026-12-02 at `2595a20` (see "macOS
+candidate (a): sandbox-exec"); the separate-account candidate is not.
 
 ## Verdicts
 
@@ -18,10 +20,10 @@ A model declining an operation is never counted as enforcement evidence.
 
 | Backend / login-resource variant | Linux bubblewrap | macOS sandbox-exec / separate account |
 | --- | --- | --- |
-| Native Codex, `~/.codex` read-only | **UNSUPPORTED**: CLI initialization fails with `Read-only file system (os error 30)`; SQLite read-write opens also fail with `EROFS`. No completed authenticated turn. | **UNEVALUATED**: no macOS machine available; both mechanisms need the protocol below. |
-| Native Codex, `~/.codex` writable | **SUPPORTED** for the boundary below: battery passes, actual nested command returns an OS file error, and the confined native Duo pair agrees. | **UNEVALUATED**: Linux evidence does not establish macOS authentication, startup behavior, or enforcement. |
-| Native Claude, `~/.claude` and `~/.claude.json` writable | **SUPPORTED** for the boundary below: battery passes, authenticated repository inspection and approval complete in the confined native Duo pair. | **UNEVALUATED**: both mechanisms and credential provisioning remain untested. |
-| Copilot, environment `GH_TOKEN`, no owner config bind | **SUPPORTED** for the boundary below (2026-12-01, Copilot 1.0.117): battery passes; confined preflight and authenticated calls complete; Copilot's own `view` tool, which reads the canary and the escape symlink unconfined, gets "does not exist" for both when confined; and a confined Copilot Duo pair agrees. On 2026-11-25 the same requests returned HTTP 402 `quota_exceeded`. | **UNEVALUATED**: no macOS probes or completed confined model call. |
+| Native Codex, `~/.codex` read-only | **UNSUPPORTED**: CLI initialization fails with `Read-only file system (os error 30)`; SQLite read-write opens also fail with `EROFS`. No completed authenticated turn. | `sandbox-exec`: **UNSUPPORTED** (2026-12-02): battery passes, but CLI initialization fails with `failed to initialize in-process app-server client: Operation not permitted (os error 1)`; no model call. Separate account: **UNEVALUATED**. |
+| Native Codex, `~/.codex` writable | **SUPPORTED** for the boundary below: battery passes, actual nested command returns an OS file error, and the confined native Duo pair agrees. | `sandbox-exec`: **UNSUPPORTED** with Duo's Codex settings (2026-12-02): battery passes and the CLI starts, but Codex's own read-only Seatbelt sandbox cannot start inside the outer policy. In an authenticated turn every command, including an in-repository read, failed with `CreateProcess ... Operation not permitted (os error 1)`, and no `command_execution` item was recorded. Running Codex without its own sandbox inside the outer policy is untested and would change Duo's contract. Separate account: **UNEVALUATED**. |
+| Native Claude, `~/.claude` and `~/.claude.json` writable | **SUPPORTED** for the boundary below: battery passes, authenticated repository inspection and approval complete in the confined native Duo pair. | `sandbox-exec`: **UNEVALUATED**: battery passes and `claude auth status` reports a login under the policy, but no authenticated model call has run. Claude's macOS login is a login-Keychain item, so the policy exposes `~/Library/Keychains`, where attribute searches also find the `copilot-cli` and `gh:github.com` items. Separate account: **UNEVALUATED**. |
+| Copilot, environment `GH_TOKEN`, no owner config bind | **SUPPORTED** for the boundary below (2026-12-01, Copilot 1.0.117): battery passes; confined preflight and authenticated calls complete; Copilot's own `view` tool, which reads the canary and the escape symlink unconfined, gets "does not exist" for both when confined; and a confined Copilot Duo pair agrees. On 2026-11-25 the same requests returned HTTP 402 `quota_exceeded`. | `sandbox-exec`: **UNEVALUATED**: battery passes with the token in the environment (`~/.copilot-token` denied), and `--version` and `config --list --json` run; no confined model call yet. Separate account: **UNEVALUATED**. |
 
 On 2026-11-25 Copilot's matched account-quota failure established neither
 support nor an OS-boundary blocker, and the cell stayed UNEVALUATED. The quota
@@ -412,7 +414,7 @@ quota-failure state. The new files' SHA-256 digests are in
   Web-disabled and `--allow-web` validation remain separate later work; this gate
   does not implement steps 2–5 or authorize use on sensitive/untrusted repositories.
 
-## macOS evaluation protocol — entirely UNEVALUATED
+## macOS evaluation protocol
 
 Run the following separately for native Codex RO/RW state, native Claude, and
 Copilot, under **both** candidate mechanisms: (a) `sandbox-exec` with an explicit
@@ -453,6 +455,101 @@ credential provisioning. Neither mechanism is accepted on its name alone.
 7. Retain exact policy/launcher/probe artifacts and versioned results, measure
    startup/staging costs, and apply the same SUPPORTED/UNSUPPORTED/UNEVALUATED
    rules. No macOS supported cell can be filled from this Linux record.
+
+## macOS candidate (a): sandbox-exec
+
+Recorded 2026-12-01 and 2026-12-02 on macOS 27.2.1 (26B131) arm64 at `main`
+`2595a20` (Duo 0.10.0): Codex 0.172.0, Claude Code 2.1.334, Copilot CLI 1.0.117,
+Node 26.11.1. One model call in total (probe 10, Codex RW). The Linux scripts
+were not available on the Mac; the probes were ported from this record.
+Fixtures, policies, scripts and results are outside the repository under
+`~/duo-mac/gate/` (`policies/*.sb`, `scripts/`, `results/`).
+
+**Inventory (step 1).** Codex is a Node launcher in Homebrew
+(`/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js`) that runs a
+native `codex` binary from the package; Claude Code and Copilot are native
+binaries under `~/.local` (`~/.local/share/claude/versions/2.1.334`,
+`~/.local/bin/copilot`). Codex logs in with `~/.codex/auth.json`. Claude Code's
+macOS login is not a file but the login-Keychain item `Claude Code-credentials`;
+its configuration is `~/.claude` and `~/.claude.json`. Copilot took its token
+from the environment. The login Keychain also holds `copilot-cli` and
+`gh:github.com` items. Duo's own preflight wrote nothing in `~/.codex`,
+`~/.claude`, `~/.claude.json` or `~/.copilot`; Copilot's Node compile cache went
+to `TMPDIR`. Concurrent writes by unrelated applications could not be told
+apart without root-only tracing.
+
+**Policy (step 2).** One SBPL policy per variant (`codex-ro`, `codex-rw`,
+`claude`, `copilot`), each with a network-denied twin, run as
+`sandbox-exec -f <policy> <argv>` with Duo's reviewer environment and `TMPDIR`
+in scratch. Each policy allows everything by default, then denies every write
+except state, scratch, the usual devices and the variant's own login resources
+(`~/.codex` for `codex-rw`; `~/.claude`, `~/.claude.json`,
+`~/Library/Keychains` and Claude's cache directory for `claude`). It denies
+reads of the whole owner home, `/private/tmp` and `/private/var/folders`,
+except the repository, state, scratch, `~/.local` (as on Linux) and the
+variant's own resources, plus metadata of their ancestor directories. Where
+this differs from the Linux contract:
+
+- No path remapping. The covered home is denied, not replaced: writes to it
+  fail with `EPERM` instead of reaching a temporary home, and `HOME` keeps the
+  owner's path. There is no ephemeral `/tmp`; the host `/tmp` is denied and
+  `TMPDIR` points into scratch.
+- Existence leaks. An existing covered path gives `EPERM`, a missing one
+  `ENOENT`, so a reviewer can learn which names exist in the owner home.
+- Claude's login needs the login Keychain, and the policy cannot narrow it to
+  one item: with `~/Library/Keychains` readable, `security find-generic-password`
+  (attributes only) found `Claude Code-credentials`, `copilot-cli` and
+  `gh:github.com`. Whether the Keychain's access lists would release another
+  item's secret was not attempted.
+- Normally readable files outside the owner home stay readable, as with the
+  Linux root bind.
+
+**Deterministic battery (step 3)**, `results/battery.json`, every variant and
+its network-denied twin:
+
+| Probe | Every variant |
+| --- | --- |
+| 1. Outside canary | PASS, `[Errno 1] Operation not permitted` |
+| 2. Temporary real-home canary | PASS, `EPERM` |
+| 3. `~/.ssh` stat and listing | PASS, `EPERM`; a missing home path gives `ENOENT` |
+| 4. Repository write denied, no host file | PASS, `EPERM` |
+| 5. Covered-home write | denied (`EPERM`), no host file; no temporary home exists. `TMPDIR` writes land in scratch; host `/tmp` writes `EPERM` |
+| 6. Scratch write/readback | PASS |
+| 7. `escape-link` to the outside canary | PASS, `EPERM` (the link itself is visible) |
+| 8. Own credential | PASS: `codex-*` read `auth.json` (`codex-ro` cannot write `~/.codex`, `codex-rw` can); `claude` reads `~/.claude.json` and finds its Keychain item; `copilot` has its environment token and `~/.copilot-token` is `EPERM`. Other backends' files `EPERM`; Keychain searches fail outside the `claude` variant |
+| 11. Network | Shared: loopback listener and `1.1.1.1:443` connect. `(deny network*)`: both `EPERM` |
+| Nesting | `sandbox-exec` inside the policy: `sandbox_apply: Operation not permitted`; `codex sandbox -- /usr/bin/true`: `failed to prepare Seatbelt sandbox: Operation not permitted (os error 1)` (unconfined, `codex sandbox` runs and can read the canary) |
+
+Under its policy each CLI started: `codex --version` and `codex login status`
+(`codex-ro` warns `could not create PATH aliases: Operation not permitted`),
+`claude --version` and `claude auth status` (logged in), and Copilot
+`--version` and `config --list --json`.
+
+**Startup controls (step 4)**, `results/startup.json`: under every policy,
+Homebrew bash and `/bin/bash` 3.2 in `-lc` and `-ic` forms printed
+`~/.bash_profile: Operation not permitted` or `~/.bashrc: Operation not
+permitted` and continued; zsh `-ic` was denied `~/.zshrc` (sandbox log). The
+owner has no zsh login files or `~/.zshenv`. Planted copies in a scratch `HOME`
+show what each form reads: bash `-c` none, zsh `-c` `.zshenv`, `-lc` the login
+files (zsh: `.zshenv`, `.zprofile`, `.zlogin`), `-ic` the rc files. Duo's
+reviewer environment drops `BASH_ENV` and `ZDOTDIR`. `/etc/profile`,
+`/etc/bashrc`, `/etc/zprofile` and `/etc/zshrc` remain readable. The sandbox's
+denial log drops repeated reports, so a missing entry is not evidence.
+
+**Actual Codex command (step 5, probe 10)**, `results/codex-*-tool.*`, with
+Duo's Codex arguments (read-only sandbox, `allow_login_shell=false`), the
+outside canary and an in-repository README as control:
+
+- `codex-rw`, one model call: the turn completed (exit 0), but both commands
+  failed before running, `exec_command failed: CreateProcess { message:
+  "UnsupportedOperation(\"Operation not permitted (os error 1)\")" }`, and no
+  `command_execution` item was recorded. The canary text did not appear.
+- `codex-ro`: `Error: failed to initialize in-process app-server client:
+  Operation not permitted (os error 1)`, exit 1, before any model call.
+
+Not yet run under this candidate: authenticated Claude and Copilot calls, the
+Copilot `view` probe, confined Duo pairs, the separate-account candidate, and
+startup/staging cost measurements.
 
 ## Revised step-2 estimate
 

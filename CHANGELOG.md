@@ -19,6 +19,11 @@
   `gpt-5.3-codex` in the GPT role, Copilot 1.0.117 denied its outside `view`
   reads at tool level; its outside searches were not attempted, so F3 stays
   open for searches and for `gpt-6-luna`.
+- Isolation gate, macOS candidate (a) `sandbox-exec` (plan §4 step 1, docs
+  only; `docs/ISOLATION_GATE.md`): per-variant policies pass the deterministic
+  battery and startup controls. Native Codex is unsupported under it with
+  Duo's settings, because Codex's own Seatbelt sandbox cannot start inside
+  the outer one; the Claude and Copilot cells await authenticated calls.
 
 ## 0.10.0 (2026-12-01)
 
