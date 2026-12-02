@@ -251,6 +251,10 @@ class PlanFile:
         if self._read() != self.expected:
             raise RunError(f"{self.path.name} changed outside Duo; restart review with the current file")
 
+    @property
+    def bytes_sha256(self) -> str | None:
+        return hashlib.sha256(self.expected).hexdigest() if self.expected is not None else None
+
     def write(self, text: str) -> None:
         self.check()
         # The document belongs to the repository; audit files stay private (0600).

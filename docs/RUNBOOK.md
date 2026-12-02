@@ -80,8 +80,10 @@ Recovery refusals and outcomes:
 
 - **Audit-only / no checkpoint:** older directories are records and cannot be
   imported. Start a new run on the saved document.
-- **Terminal run:** agreement, error, and limit outcomes are final. A blocked
-  outcome requires a fresh `--answer` / `--source-run` invocation.
+- If the final result or verdict write was interrupted, run `--resume` on the
+  same directory to finish the audit records without new reviewer calls.
+  Once finalized, a blocked outcome requires a fresh `--answer` /
+  `--source-run` invocation.
 - **Integrity, unsupported schema, missing artifacts, or divergent audit state:**
   do not edit records to bypass validation. Preserve them for diagnosis and start
   a new run if needed.
@@ -97,9 +99,9 @@ Recovery refusals and outcomes:
 - **Attempt allowance exhausted:** an interrupted call consumed the final
   reservation; recovery makes no additional call for that turn.
 
-Ctrl-C/SIGTERM/SIGHUP leave a checkpointed run interrupted, with no terminal
-`result.json` or `error.json`. Its verdict/report remains labeled interrupted.
-Cleanup protects these paused runs, including unreadable checkpoints. To abandon
+During review, Ctrl-C/SIGTERM/SIGHUP leave the run interrupted. During final
+publication, `result.json` may already exist while the verdict is pending.
+Cleanup protects paused runs, unfinished final records, and unreadable checkpoints. To abandon
 selected runs explicitly, preview then delete with, for example:
 
 ```sh
@@ -217,8 +219,11 @@ dependency versions they were tested with. To roll back to one of them, add
 `-c constraints.txt` (from that tag or release) to the install command, so pip
 installs those tested versions rather than the newest ones.
 
-Plans and audit runs are plain files and stay compatible across versions; no
-migration is needed. If a reviewer CLI upgrade caused the problem, reinstall the
+Plans and audit runs are plain files and stay readable across versions; no
+migration is needed. Resuming is not backward compatible: checkpoints written
+after 0.11.0 use schema version 3 or 4, which 0.11.0 and earlier refuse. Finish
+or abandon a paused run before rolling back, or start a new run on its saved
+document. If a reviewer CLI upgrade caused the problem, reinstall the
 CLI version listed as tested for that release.
 
 ## Consuming verdicts in CI

@@ -13,13 +13,14 @@ import sys
 import threading
 
 from .adapters import CLIAdapter
-from .checkpoints import Journal, config_payload, load as load_checkpoint, read_record, remaining_seconds
+from .checkpoints import (Journal, config_payload, finalization_pending, load as load_checkpoint,
+                          read_record, remaining_seconds)
 from .diversity import classify_roster
 from .models import (CLAUDE_EFFORTS, CODEX_EFFORTS, COPILOT_EFFORTS, DEFAULT_CLAUDE_MAX_TURNS,
                      DOCUMENT_MODES, DEFAULT_MAX_PROMPT_BYTES, MAX_TEXT_BYTES, Config, ReviewerSpec, RunError,
                      State, Terminated, Turn, new_secret, normalize)
 from .prompts import plan_diff
-from .report import write_report
+from .report import reviewer_versions, write_report
 from .storage import (PlanFile, RunStore, capture_context, load_blocked_source, read_input,
                       run_lock, timestamp, UserClarification)
 from .verdicts import write_verdict
@@ -255,10 +256,26 @@ def run(argv: list[str] | None) -> int:
                 store.close()
 
 
+def finish_result(journal: Journal, state: State, untested: dict) -> None:
+    if journal.value["state"] != state:
+        journal.terminal(state)
+    store = journal.store
+    result = {**state, "untested_cli": untested}
+    target = store.path / "result.json"
+    if target.exists() or target.is_symlink():
+        if read_record(target) != result:
+            raise RunError("Divergent result.json: result differs from terminal checkpoint")
+    else:
+        store.json("result.json", result)
+    write_verdict(store.path)
+    journal.finalize()
+
+
 def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
     store = None
     journal = None
     interrupted = False
+    finalizing = False
     started = datetime.now(timezone.utc)
     latest_review = None
     diversity = {"diversity": {}, "warnings": []}
@@ -388,7 +405,7 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
             deadline = started + timedelta(seconds=config.max_seconds)
             journal = Journal.create(store, config, state, manifest,
                                      read_record(store.path / "context.json"),
-                                     started.isoformat(), deadline.isoformat())
+                                     started.isoformat(), deadline.isoformat(), plan)
             journal.write()
             store.json("state.json", state)
             adapter = CLIAdapter(config, store)
@@ -412,9 +429,8 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                       file=sys.stderr, flush=True)
             result = run_reviews(reviewer, state)
             plan.check()
-            journal.terminal(result)
-            store.json("result.json", {**result, "untested_cli": adapter.untested})
-            write_verdict(store.path)
+            finalizing = True
+            finish_result(journal, result, adapter.untested)
         emit({**outcome(result, args.mode, len(config.roster())), "untested_cli": adapter.untested,
               **diversity,
               "plan_path": str(plan.path), "run_dir": str(store.path)}, args.json)
@@ -441,7 +457,7 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
             if interrupted:
                 journal.interrupt()
             else:
-                if journal:
+                if journal and not finalizing:
                     failed = deepcopy(journal.value["state"])
                     failed["attempts"] += journal.value["attempts_current_turn"]
                     failed.update(status="error", error=summary["message"])
@@ -451,6 +467,9 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
             pass
         try:
             write_verdict(store.path)
+            if (journal and not interrupted and not finalizing and journal.value["status"] == "error"
+                    and (store.path / "error.json").exists()):
+                journal.finalize()
         except BaseException:
             pass  # Best effort, like report writing; preserve the original failure.
     emit(summary, args.json)
@@ -468,7 +487,7 @@ def resume(args: argparse.Namespace, holder: list[RunStore]) -> int:
         # Do not rewrite even reports on a refused recovery.
         value, config = load_checkpoint(store.path)
         diversity = diversity_summary(config, as_json=args.json)
-        if value["status"] != "running":
+        if value["status"] != "running" and not finalization_pending(store.path, value):
             hint = "; use --answer with --source-run instead" if value["status"] == "blocked" else ""
             raise RunError(f"Cannot resume terminal run ({value['status']}){hint}")
         if config.allow_untested_cli != args.allow_untested_cli:
@@ -479,25 +498,25 @@ def resume(args: argparse.Namespace, holder: list[RunStore]) -> int:
             if str(document) != value["document"]:
                 raise RunError("Checkpoint document identity changed")
             journal = Journal(store, value)
-            state, context, manifest = journal.recover(config)
             plan = PlanFile(document.parent, document.name)
-            if plan.initial != state["plan"]:
-                raise RunError("document changed outside Duo")
+            state, context, manifest = journal.recover(config, plan)
+            plan.check()
             holder.append(store)
             active = True
             # Recovery may itself complete a terminal pending transition.
             remaining = min(remaining, remaining_seconds(journal.value, datetime.now(timezone.utc)))
-            if (state["status"] != "running" or remaining <= 0 or state["turns"] >= config.max_turns
+            exhausted = journal.exhausted_failure()
+            if (state["status"] != "running" or exhausted or remaining <= 0 or state["turns"] >= config.max_turns
                     or journal.value["attempts_current_turn"] >= config.max_attempts):
                 if state["status"] == "running":
                     state["attempts"] += journal.value["attempts_current_turn"]
-                    state.update(status="limit_reached",
-                                 error="Original run deadline, turn limit, or attempt limit reached")
-                journal.terminal(state)
-                store.json("result.json", {**state, "untested_cli": {}})
-                write_verdict(store.path)
+                    state.update(status="error" if exhausted else "limit_reached",
+                                 error=exhausted or "Original run deadline, turn limit, or attempt limit reached")
+                versions = reviewer_versions(store.path, manifest)
+                untested = {cli: versions[cli] for cli in versions.get("untested", [])}
+                finish_result(journal, state, untested)
                 emit({**outcome(state, config.mode, len(config.roster())), **diversity,
-                      "run_dir": str(store.path)}, args.json)
+                      "untested_cli": untested, "run_dir": str(store.path)}, args.json)
                 return EXIT_CODES[state["status"]]
             adapter = CLIAdapter(config, store)
             versions = adapter.preflight()
@@ -519,9 +538,8 @@ def resume(args: argparse.Namespace, holder: list[RunStore]) -> int:
             invoking = True
             result = run_reviews(reviewer, state)
             plan.check()
-            journal.terminal(result)
-            store.json("result.json", {**result, "untested_cli": adapter.untested})
-            write_verdict(store.path)
+            invoking = False
+            finish_result(journal, result, adapter.untested)
             emit({**outcome(result, config.mode, len(config.roster())), "untested_cli": adapter.untested,
                   **diversity,
                   "plan_path": str(plan.path), "run_dir": str(store.path)}, args.json)
@@ -550,11 +568,9 @@ def resume(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 failed.update(status="error", error=str(exc))
                 journal.terminal(failed)
                 store.json("error.json", summary)
-            except (OSError, RunError):
-                pass
-            try:
                 write_verdict(store.path)
-            except BaseException:
+                journal.finalize()
+            except Exception:
                 pass
     finally:
         if store and store not in holder:

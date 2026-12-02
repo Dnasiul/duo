@@ -441,9 +441,14 @@ class PanelResumeTests(Fixture):
         self.assertEqual(code, 130, summary)
         run = Path(summary["run_dir"])
         checkpoint = json.loads((run / "checkpoint.json").read_text())
-        self.assertEqual(checkpoint["schema_version"], 2)
+        self.assertEqual(checkpoint["schema_version"], 4)
         self.assertIn("roster_sha256", checkpoint)
         self.assertIn("policy_sha256", checkpoint)
+        # Exercise a panel written by the previous release through the same public entry point.
+        checkpoint["schema_version"] = 2
+        del checkpoint["finalized"], checkpoint["failures_current_turn"]
+        checkpoint["integrity"] = hashlib.sha256(canonical(checkpoint)).hexdigest()
+        (run / "checkpoint.json").write_text(json.dumps(checkpoint))
         code, summary, adapter, preflight = self.run_cli(
             ["--resume", str(run), "--json"],
             [response("approve"), response("approve"), response("approve")],
@@ -454,6 +459,7 @@ class PanelResumeTests(Fixture):
         result = json.loads((run / "result.json").read_text())
         self.assertEqual(result["status"], "agreed")
         self.assertEqual(set(result["approved"]), {"codex", "claude", "gptx"})
+        self.assertEqual(json.loads((run / "checkpoint.json").read_text())["schema_version"], 4)
         events = [json.loads(line) for line in (run / "events.jsonl").read_text().splitlines()]
         invalidation = [event for event in events if event.get("event") == "approvals_invalidated"]
         self.assertEqual(invalidation[-1]["agents"], ["codex"])
@@ -489,7 +495,11 @@ class PanelResumeTests(Fixture):
         self.assertEqual(code, 130, summary)
         run = Path(summary["run_dir"])
         checkpoint = json.loads((run / "checkpoint.json").read_text())
-        self.assertEqual(checkpoint["schema_version"], 1)
+        self.assertEqual(checkpoint["schema_version"], 3)
+        checkpoint["schema_version"] = 1
+        del checkpoint["finalized"], checkpoint["failures_current_turn"]
+        checkpoint["integrity"] = hashlib.sha256(canonical(checkpoint)).hexdigest()
+        (run / "checkpoint.json").write_text(json.dumps(checkpoint))
         self.assertNotIn("reviewers", checkpoint["config"])
         manifest = json.loads((run / "manifest.json").read_text())
         self.assertNotIn("reviewers", manifest["config"])

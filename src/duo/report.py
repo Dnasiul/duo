@@ -56,6 +56,20 @@ def _json(path: Path, expected: type, *, optional: bool = False):
     return value
 
 
+def reviewer_versions(run_dir: Path, manifest: dict) -> dict:
+    segments = manifest.get("segments", [])
+    if not isinstance(segments, list):
+        raise RunError("Invalid manifest.json: segments must be a list")
+    segment = max(0, len(segments) - 1)
+    if segments and (not isinstance(segments[-1], dict) or segments[-1].get("segment") != segment):
+        raise RunError("Invalid manifest.json: inconsistent final segment")
+    name = f"versions-resume-{segment}.json" if segment else "versions.json"
+    versions = _json(run_dir / name, dict, optional=True)
+    if not isinstance(versions.get("untested", []), (list, dict)):
+        raise RunError(f"Invalid {name}: untested must be a list or object")
+    return versions
+
+
 def _text(value: object) -> str:
     """All record-derived output goes through this single escaping boundary."""
     return escape(str(value), quote=True)
@@ -101,7 +115,7 @@ def render_report(run_dir: Path) -> str:
     status = state["status"]
     if status not in ("agreed", "blocked", "limit_reached", "error", "running", "interrupted"):
         raise RunError(f"Invalid {state_name}: unknown status")
-    versions = _json(run_dir / "versions.json", dict, optional=True)
+    versions = reviewer_versions(run_dir, manifest)
     context = _json(run_dir / "context.json", list, optional=True)
     error = _json(run_dir / "error.json", dict, optional=True)
     if any(not isinstance(item, dict) for item in context):
@@ -111,6 +125,8 @@ def render_report(run_dir: Path) -> str:
             status = "interrupted"
         elif error.get("status") == "error":
             status = "error"
+        elif status != "error":
+            status = "interrupted"
     elif status == "running":
         raise RunError("Invalid result.json: run is still running")
 
@@ -144,8 +160,6 @@ def render_report(run_dir: Path) -> str:
     parts.append(_fields(fields))
     parts.append("<h2>Reviewers</h2>")
     untested = versions.get("untested", [])
-    if not isinstance(untested, (list, dict)):
-        raise RunError("Invalid versions.json: untested must be a list or object")
     reviewer_specs = {}
     reviewers = config.get("reviewers")
     panel_run = isinstance(reviewers, list) and bool(reviewers)

@@ -35,9 +35,9 @@ class ResumeTests(Fixture):
         self.document = self.repo / 'plan.md'
         self.document.write_text('Original\n')
 
-    def invoke(self, args, replies=None):
+    def invoke(self, args, replies=None, versions=None):
         output = io.StringIO()
-        with patch.object(CLIAdapter, 'preflight', return_value={'codex': 'fresh'}) as preflight, \
+        with patch.object(CLIAdapter, 'preflight', return_value=versions or {'codex': 'fresh'}) as preflight, \
                 patch.object(CLIAdapter, '__call__', side_effect=replies or [
                     response('approve'), response('approve')]) as adapter, \
                 redirect_stdout(output), redirect_stderr(io.StringIO()):
@@ -75,7 +75,7 @@ class ResumeTests(Fixture):
         return [json.loads(line) for line in (path / 'events.jsonl').read_text().splitlines()]
 
     def refused(self, path, message):
-        before = self.document.read_bytes()
+        before = self.document.read_bytes() if self.document.exists() else None
         with patch('duo.cli.CLIAdapter') as factory:
             output = io.StringIO()
             with redirect_stdout(output), redirect_stderr(io.StringIO()):
@@ -83,7 +83,7 @@ class ResumeTests(Fixture):
         self.assertEqual(code, 1, output.getvalue())
         self.assertIn(message.lower(), json.loads(output.getvalue())['message'].lower())
         factory.assert_not_called()
-        self.assertEqual(before, self.document.read_bytes())
+        self.assertEqual(before, self.document.read_bytes() if self.document.exists() else None)
 
     def test_cli_acceptance_preserves_history_and_requires_both_fresh_approvals(self):
         path = self.paused()
@@ -315,6 +315,123 @@ class ResumeTests(Fixture):
                 self.assertEqual(self.record(path)['status'], status)
                 self.refused(path, '--answer' if status == 'blocked' else 'terminal')
 
+    def test_terminal_artifacts_recovered_before_and_after_result_write(self):
+        original = RunStore.json
+        for decision, expected in [('approve', 0), ('blocked', 3)]:
+            for after_write in [False, True]:
+                with self.subTest(decision=decision, after_write=after_write):
+                    path = self.paused()
+                    def interrupt(store, name, value):
+                        if name == 'result.json':
+                            if after_write:
+                                original(store, name, value)
+                                raise Crash()
+                            raise KeyboardInterrupt()
+                        original(store, name, value)
+                    replies = [response(decision), response(decision)]
+                    with patch.object(RunStore, 'json', interrupt):
+                        if after_write:
+                            with self.assertRaises(Crash):
+                                self.resume(path, replies)
+                        else:
+                            self.assertEqual(self.resume(path, replies)[0], 130)
+                            self.assertIn('<dd>interrupted</dd>', (path / 'report.html').read_text())
+                    checkpoint = self.record(path)
+                    self.assertFalse(checkpoint['finalized'])
+                    self.assertEqual((path / 'result.json').exists(), after_write)
+                    self.assertEqual(self.record(path, 'verdict.json')['completion'], 'interrupted')
+                    code, summary, adapter, preflight = self.resume(path)
+                    self.assertEqual(code, expected, summary)
+                    preflight.assert_not_called()
+                    adapter.assert_not_called()
+                    self.assertTrue(self.record(path)['finalized'])
+                    self.assertEqual(self.record(path)['segment'], checkpoint['segment'])
+                    self.assertEqual(self.record(path, 'result.json')['history'], checkpoint['state']['history'])
+                    self.assertEqual(self.record(path, 'verdict.json')['completion'], checkpoint['status'])
+                    self.refused(path, 'terminal')
+
+    def test_result_write_error_preserves_agreement_for_retry(self):
+        original = RunStore.json
+        def fail(store, name, value):
+            if name == 'result.json':
+                raise OSError(errno.ENOSPC, 'No space left on device')
+            original(store, name, value)
+        with patch.object(RunStore, 'json', fail):
+            code, summary, _, _ = self.fresh()
+        self.assertEqual(code, 1)
+        path = Path(summary['run_dir'])
+        self.assertEqual(self.record(path)['status'], 'agreed')
+        code, summary, adapter, preflight = self.resume(path)
+        self.assertEqual(code, 0, summary)
+        adapter.assert_not_called()
+        preflight.assert_not_called()
+
+    def test_resume_detects_creation_and_removal_of_empty_document(self):
+        for initially_present in [False, True]:
+            with self.subTest(initially_present=initially_present):
+                if initially_present:
+                    self.document.write_bytes(b'')
+                else:
+                    self.document.unlink()
+                path = self.paused([KeyboardInterrupt()])
+                if initially_present:
+                    self.document.unlink()
+                else:
+                    self.document.touch()
+                self.refused(path, 'changed outside Duo')
+                self.assertEqual(self.document.exists(), not initially_present)
+
+    def test_resume_can_publish_to_originally_missing_document(self):
+        self.document.unlink()
+        path = self.paused([KeyboardInterrupt()])
+        code, summary, _, _ = self.resume(path, [response('revise', 'Draft\n'),
+                                                 response('approve'), response('approve')])
+        self.assertEqual(code, 0, summary)
+        self.assertEqual(self.document.read_text(), 'Draft\n')
+
+    def test_legacy_empty_digest_is_ambiguous(self):
+        self.document.unlink()
+        path = self.paused([KeyboardInterrupt()])
+        def legacy(value):
+            value.update(schema_version=1, document_bytes_sha256=content_hash(''))
+            del value['finalized'], value['failures_current_turn']
+        self.edit(path, legacy)
+        before = (path / 'checkpoint.json').read_bytes()
+        self.document.touch()
+        self.refused(path, 'cannot distinguish')
+        self.assertEqual((path / 'checkpoint.json').read_bytes(), before)
+
+    def test_terminal_repair_retains_experimental_version(self):
+        def preflight(adapter):
+            adapter.untested = {'claude': 'experimental version'}
+            return {'codex': 'supported version', **adapter.untested}
+        path = self.paused(None, '--allow-untested-cli')
+        args = ['--resume', str(path), '--allow-untested-cli', '--json']
+        with patch.object(CLIAdapter, 'preflight', preflight), \
+                patch.object(CLIAdapter, '__call__', side_effect=[response('approve'), response('approve')]), \
+                patch('duo.cli.write_verdict', side_effect=Crash()), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(Crash):
+            main(args)
+        before = (path / 'result.json').read_bytes()
+        code, summary, adapter, preflight_mock = self.invoke(args)
+        self.assertEqual(code, 0, summary)
+        self.assertEqual(summary['untested_cli'], {'claude': 'experimental version'})
+        self.assertEqual((path / 'result.json').read_bytes(), before)
+        preflight_mock.assert_not_called()
+        adapter.assert_not_called()
+
+    def test_versions_follow_committed_segment(self):
+        path = self.paused()
+        # An uncommitted preflight can leave an orphan with a higher segment number.
+        (path / 'versions-resume-2.json').write_text('{"codex":"unused"}')
+        versions = {'codex': 'new codex', 'claude': 'new claude', 'untested': ['claude']}
+        code, summary, _, _ = self.invoke(['--resume', str(path), '--json'], versions=versions)
+        self.assertEqual(code, 0, summary)
+        roster = self.record(path, 'verdict.json')['agreement']['roster']
+        self.assertEqual([r['cli_version'] for r in roster], ['new codex', 'new claude'])
+        self.assertIn('new claude (experimental: untested CLI)', (path / 'report.html').read_text())
+        self.assertEqual(self.record(path, 'versions.json'), {'codex': 'fresh'})
+
     def test_expired_clamped_and_turn_budgets_make_no_adapter(self):
         for kind in ('expired', 'clamped', 'turns'):
             with self.subTest(kind=kind):
@@ -464,6 +581,41 @@ class ResumeTests(Fixture):
         self.assertIn('Invalid structure', adapter.call_args_list[0].args[1])
         self.assertEqual(self.record(path)['state']['attempts'], 3)
 
+    def test_stream_retry_budget_survives_resume_and_legacy_upgrade(self):
+        def interrupted_sleep(_):
+            raise KeyboardInterrupt()
+        def reviewer(*args, **kwargs):
+            return Reviewer(*args, **kwargs, sleep=interrupted_sleep)
+        for legacy in [False, True]:
+            with self.subTest(legacy=legacy):
+                stream = AgentError('Malformed stream', category='stream')
+                with patch('duo.cli.Reviewer', side_effect=reviewer):
+                    path = self.paused([stream], '--max-attempts', '5')
+                if legacy:
+                    def downgrade(value):
+                        value.update(schema_version=1)
+                        del value['failures_current_turn'], value['finalized']
+                    self.edit(path, downgrade)
+                code, summary, adapter, _ = self.resume(path, [stream])
+                self.assertEqual(code, 1, summary)
+                self.assertIn('2 attempts failed this way', summary['message'])
+                self.assertEqual(adapter.call_count, 1)
+                self.assertEqual(self.record(path)['state']['attempts'], 2)
+
+    def test_crash_after_recording_permanent_failure_makes_no_new_call(self):
+        original = Journal.failed
+        def crash(journal, *args, **kwargs):
+            original(journal, *args, **kwargs)
+            raise Crash()
+        with patch.object(Journal, 'failed', crash), self.assertRaises(Crash):
+            self.fresh([AgentError('Authentication failed', category='authentication')])
+        path = next(p.parent for p in self.audit.rglob('checkpoint.json'))
+        code, summary, adapter, preflight = self.resume(path)
+        self.assertEqual(code, 1, summary)
+        self.assertIn('Authentication failed', summary['message'])
+        preflight.assert_not_called()
+        adapter.assert_not_called()
+
     def test_answer_clarification_is_bound_and_retained(self):
         _, summary, _, _ = self.fresh([response('blocked', reason='Which database?')])
         source = Path(summary['run_dir'])
@@ -563,6 +715,9 @@ class ResumeTests(Fixture):
         preflight.assert_called_once()
         self.assertEqual(adapter.call_count, 2)
         self.assertTrue((path / 'versions-resume-1.json').exists())
+
+        codex = self.record(path, 'verdict.json')['agreement']['roster'][0]
+        self.assertEqual(codex['cli_version'], 'fresh')
 
     def test_publication_io_error_is_terminal_without_promoting_proposal(self):
         with patch.object(PlanFile, 'write', side_effect=OSError('Publication failed')):

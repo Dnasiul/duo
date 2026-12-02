@@ -19,7 +19,7 @@ import time
 
 from .models import RunError
 from .storage import read_input, run_usage
-from .checkpoints import MAX_CHECKPOINT_BYTES
+from .checkpoints import MAX_CHECKPOINT_BYTES, finalization_pending
 
 MIB = 1024 * 1024
 
@@ -84,7 +84,7 @@ def scan(runs_dir: Path) -> tuple[list[Run], list[str]]:
                 if not isinstance(value, dict) or value.get("status") not in (
                         "running", "agreed", "blocked", "error", "limit_reached"):
                     raise ValueError("Invalid checkpoint status")
-                protected = value["status"] == "running"
+                protected = value["status"] == "running" or finalization_pending(path, value)
                 note = "recoverable" if protected else ""
             except (OSError, ValueError, RunError, RecursionError):
                 protected, note = True, "checkpoint unreadable"

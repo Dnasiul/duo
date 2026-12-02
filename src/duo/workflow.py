@@ -148,16 +148,17 @@ class Reviewer:
         roster = self.config.roster_ids()
         order = {member: index for index, member in enumerate(roster)}
         feedback = ""
+        failures = {}
         offset, self.turn_attempt_offset = self.turn_attempt_offset, 0
         if self.checkpoints:
             last = self.checkpoints.value["last_attempt"]
             if last and last["turn"] == state["turns"] + 1:
                 feedback = f"Previous attempt was {last['outcome']}: {last['error']}. Correct the response if necessary."
+            failures = dict(self.checkpoints.value["failures_current_turn"])
         if offset >= self.config.max_attempts:
             state.update(status="error", error="Review turn attempt limit exhausted by interrupted/failed attempts")
             return
         result = None
-        failures: dict[str, int] = {}  # by category, this turn (not across a resume)
         for attempt in range(offset + 1, self.config.max_attempts + 1):
             remaining = self.deadline - self.clock()
             if remaining <= 0:
@@ -194,7 +195,7 @@ class Reviewer:
                 break
             except AgentError as exc:
                 if self.checkpoints and called:
-                    self.checkpoints.failed(str(exc))
+                    self.checkpoints.failed(str(exc), category=exc.category)
                 self.plan_file.check()
                 self.store.event({"event": "attempt_failed" if called else "prompt_rejected",
                                   "agent": agent,

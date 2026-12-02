@@ -768,23 +768,29 @@ To continue the same run, choose its directory explicitly:
 duo --resume ~/.local/state/duo/runs/run-EXAMPLE --show-conversation
 ```
 
-Only runs recorded by this version with `checkpoint.json` are recoverable.
+Resume requires a supported `checkpoint.json`.
 Earlier audit directories remain records, not checkpoints, and are never
 silently imported. Resume preserves the saved document, history, diff, findings,
 and consumed attempts. Every active approval is cleared, even if the document
 has not changed: all reviewers must approve again in the new approval epoch.
 
-Default-pair checkpoints use schema version 1. Panel checkpoints use schema
-version 2 and include roster/policy hashes tied to the configured roster; hash
-mismatch or other checkpoint tampering is refused before any model call.
+New checkpoints use schema version 3 for the default pair and version 4 for
+panels. Panel checkpoints also bind the roster and policy hashes. Duo can
+resume version 1 and 2 checkpoints when their records establish the document
+identity and retry history. An older checkpoint that recorded the same digest
+for a missing document and an empty file cannot resolve that ambiguity.
 
 The original absolute deadline and budgets are preserved; downtime counts.
 An expired deadline or exhausted turn budget returns exit 4 without model calls.
-An interrupted call consumes its reserved attempt. Current CLI versions and
-inspection controls are checked again before new calls.
+An interrupted call consumes its reserved attempt. Failure-category limits
+carry over for the same turn. Duo checks current CLI versions and inspection
+controls before new calls. The verdict and HTML reviewer list use the versions
+from the last committed review segment.
 
-Terminal runs (agreed, blocked, error, or limit) cannot be reopened. For a blocked
-run, use `--answer` and `--source-run` as described below. Changed task, context,
+If Duo stops while saving a terminal result or verdict, `--resume` finishes
+the audit records from the checkpoint without calling a reviewer. Completed
+runs are closed. For a blocked run, use `--answer` and `--source-run` as
+described below. Changed task, context,
 models, repository, limits, or security settings require a new run. Resume accepts
 only `--resume`, `--json`, `--show-conversation`, and `--allow-untested-cli`; that
 last flag must match the original run's setting.

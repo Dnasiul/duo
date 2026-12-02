@@ -165,9 +165,15 @@ class CleanupTests(unittest.TestCase):
                 shutil.rmtree(protected)
 
     def test_terminal_checkpoint_is_ordinary(self):
-        path = self.checkpoint_run(json.dumps({"status": "agreed"}))
+        path = self.checkpoint_run(json.dumps({"status": "agreed", "finalized": True}))
         self.clean("--older-than", "30", "--delete")
         self.assertFalse(path.exists())
+
+    def test_unfinished_terminal_artifacts_are_protected(self):
+        path = self.checkpoint_run(json.dumps({"status": "agreed", "finalized": False}))
+        _, text = self.clean("--max-total-mb", "0", "--delete")
+        self.assertIn("[recoverable]", text)
+        self.assertTrue(path.exists())
 
     def test_locked_recoverable_run_skipped(self):
         path = self.checkpoint_run(json.dumps({"status": "running"}))

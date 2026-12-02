@@ -9,6 +9,31 @@
   cancelled, which failed CI on documentation-only commits. Ubuntu still runs
   the full suite on every push, and tags, pull requests, manual runs, new or
   rewritten branches, and every other change still test macOS.
+- New checkpoints use schema version 3 for the default pair and 4 for panels.
+  `--resume` still accepts versions 1 and 2 and upgrades them in place, except
+  a legacy checkpoint that recorded the same digest for a missing document and
+  an empty file, which it refuses as ambiguous. Duo 0.11.0 and earlier cannot
+  resume a version 3 or 4 checkpoint.
+
+### Fixed
+
+- Failure-category retry limits now carry over a resume within the same turn:
+  the checkpoint records each category's failures, so a resume no longer resets
+  them, and a turn that already used up a one-attempt category (such as
+  `model` or `authentication`) ends without a new model call.
+- A run is finished only after `result.json` (or a setup `error.json`) and
+  `verdict.json` are written and synced; the checkpoint records it as
+  `finalized`. If Duo stops while writing them, `--resume` completes the
+  records from the checkpoint without calling a reviewer, and `duo-clean`
+  protects such runs. An existing `result.json` that differs from the terminal
+  checkpoint is refused.
+- A missing document is no longer recorded with the same digest as an empty
+  file: `--resume` refuses when the document was created or removed while the
+  run was paused, and can still publish to a document that was missing at the
+  start.
+- The verdict and the HTML report take reviewer CLI versions from the last
+  committed resume segment (`versions-resume-N.json`) instead of the first, and
+  resumed runs record their segments in `manifest.json`.
 
 ## 0.11.0 (2026-12-02)
 

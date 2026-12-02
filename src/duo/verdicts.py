@@ -9,7 +9,7 @@ import re
 from .models import (AGENTS, CLAUDE_EFFORTS, CODEX_EFFORTS, COPILOT_EFFORTS, DECISIONS,
                      DOCUMENT_MODES, FINDING_STATUSES, SEVERITIES, AgentError, RunError,
                      normalize, validate_location)
-from .report import _json, _read
+from .report import _json, _read, reviewer_versions
 from .storage import atomic_write, content_hash
 
 VERDICT_SCHEMA_VERSION = "1.0"
@@ -409,7 +409,7 @@ def build_verdict(run_dir: Path) -> dict:
     result_path = run_dir / "result.json"
     has_result = result_path.exists() or result_path.is_symlink()
     state = _json(result_path if has_result else run_dir / "state.json", dict, optional=not has_result)
-    versions = _json(run_dir / "versions.json", dict, optional=True)
+    versions = reviewer_versions(run_dir, manifest)
     context = _json(run_dir / "context.json", list, optional=True)
     _json(run_dir / "reviewer-policy.json", dict, optional=True)
     error = _json(run_dir / "error.json", dict, optional=True)

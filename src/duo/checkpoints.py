@@ -15,15 +15,15 @@ import os
 from pathlib import Path
 
 from . import __version__
-from .models import DECISIONS, MAX_CONTEXT_BYTES, MAX_TEXT_BYTES, Config, ReviewerSpec, RunError, State, normalize
-from .storage import (ContextFile, RunStore, content_hash, durable_write, fsync_directory,
+from .models import DECISIONS, FAILURE_ATTEMPTS, MAX_CONTEXT_BYTES, MAX_TEXT_BYTES, Config, ReviewerSpec, RunError, State
+from .storage import (ContextFile, PlanFile, RunStore, content_hash, durable_write, fsync_directory,
                       read_input, timestamp, UserClarification)
 from .verdicts import (PANEL_RULE, _array, _choice, _hash, _integer, _object, _path, _string,
                        policy_sha256, roster_sha256,
                        validate_findings)
 
-CHECKPOINT_SCHEMA_VERSION = 1
-PANEL_CHECKPOINT_SCHEMA_VERSION = 2
+CHECKPOINT_SCHEMA_VERSION = 3
+PANEL_CHECKPOINT_SCHEMA_VERSION = 4
 MAX_CHECKPOINT_BYTES = 16 * 1024 * 1024
 STATUSES = ('running', 'agreed', 'blocked', 'error', 'limit_reached')
 KEYS = set('schema_version duo_version run_id segment sequence created_at updated_at deadline '
@@ -221,18 +221,20 @@ def validate(value: dict, path: Path) -> Config:
     if not isinstance(value, dict):
         raise ValueError('Checkpoint must be an object')
     version = value.get('schema_version')
-    if type(version) is not int or version not in (CHECKPOINT_SCHEMA_VERSION, PANEL_CHECKPOINT_SCHEMA_VERSION):
+    if type(version) is not int or version not in (1, 2, CHECKPOINT_SCHEMA_VERSION, PANEL_CHECKPOINT_SCHEMA_VERSION):
         raise ValueError(f'Unsupported checkpoint schema_version: {version!r}')
-    _object(value, PANEL_KEYS if version == PANEL_CHECKPOINT_SCHEMA_VERSION else KEYS, 'checkpoint')
+    panel = version in (2, PANEL_CHECKPOINT_SCHEMA_VERSION)
+    keys = PANEL_KEYS if panel else KEYS
+    _object(value, keys if version < 3 else keys | {'failures_current_turn', 'finalized'}, 'checkpoint')
     _hash(value['integrity'], 'integrity')
     if hashlib.sha256(canonical(value)).hexdigest() != value['integrity']:
         raise ValueError('Checkpoint integrity mismatch')
     config = config_from(value['config'])
-    if version == CHECKPOINT_SCHEMA_VERSION and config.reviewers:
-        raise ValueError('Schema version 1 checkpoints require the default reviewer pair')
-    if version == PANEL_CHECKPOINT_SCHEMA_VERSION:
+    if not panel and config.reviewers:
+        raise ValueError(f'Schema version {version} checkpoints require the default reviewer pair')
+    if panel:
         if not config.reviewers:
-            raise ValueError('Schema version 2 checkpoints require a non-empty reviewer roster')
+            raise ValueError(f'Schema version {version} checkpoints require a non-empty reviewer roster')
         _hash(value['roster_sha256'], 'roster_sha256')
         _hash(value['policy_sha256'], 'policy_sha256')
         members = [{"id": spec.id, "kind": spec.kind, "backend": spec.backend,
@@ -248,6 +250,16 @@ def validate(value: dict, path: Path) -> Config:
         _integer(value[key], key)
     if value['attempts_current_turn'] > config.max_attempts:
         raise ValueError('Attempt reservations exceed the turn limit')
+    if version >= 3:
+        failures = value['failures_current_turn']
+        if not isinstance(failures, dict) or failures.keys() - FAILURE_ATTEMPTS.keys():
+            raise ValueError('Invalid failure categories')
+        for count in failures.values():
+            _integer(count, 'failure count', 1)
+        if sum(failures.values()) > value['attempts_current_turn']:
+            raise ValueError('Failures exceed reserved attempts')
+        if type(value['finalized']) is not bool or (value['finalized'] and value['status'] == 'running'):
+            raise ValueError('Invalid finalization state')
     for key in ('duo_version', 'run_id', 'repo', 'document'):
         _string(value[key], key, nonempty=True)
     _path(value['output'])
@@ -265,7 +277,10 @@ def validate(value: dict, path: Path) -> Config:
     if value['status'] != value['state']['status']:
         raise ValueError('Checkpoint status mismatch')
     _hash(value['document_sha256'], 'document hash')
-    _hash(value['document_bytes_sha256'], 'published document bytes hash')
+    if version < 3 or value['document_bytes_sha256'] is not None:
+        _hash(value['document_bytes_sha256'], 'published document bytes hash')
+    elif value['state']['plan']:
+        raise ValueError('Missing document with nonempty contents')
     if content_hash(value['state']['plan']) != value['document_sha256']:
         raise ValueError('Checkpoint plan hash mismatch')
     inputs = value['inputs']
@@ -332,7 +347,8 @@ def validate(value: dict, path: Path) -> Config:
         _object(pending, {'turn', 'agent', 'decision', 'before_sha256', 'after_sha256',
                           'staged_state', 'finding_events'}, 'pending')
         for key in ('before_sha256', 'after_sha256'):
-            _hash(pending[key], key)
+            if version < 3 or pending[key] is not None:
+                _hash(pending[key], key)
         _choice(pending['decision'], DECISIONS, 'pending decision')
         staged = pending['staged_state']
         validate_state(staged, config)
@@ -370,11 +386,64 @@ def load(path: Path) -> tuple[dict, Config]:
     return value, config
 
 
-def reconcile(value: dict, actual_hash: str, audit: dict | None) -> tuple[dict, list[dict]]:
+def finalization_pending(path: Path, value: dict) -> bool:
+    if 'finalized' in value:
+        if type(value['finalized']) is not bool:
+            raise RunError('Invalid finalization state')
+        return not value['finalized']
+    # Older writers ended setup failures with error.json instead of result.json.
+    if not (path / 'result.json').exists() and not (
+            value['status'] == 'error' and (path / 'error.json').exists()):
+        return True
+    if not (path / 'verdict.json').exists():
+        return True
+    verdict = read_record(path / 'verdict.json')
+    if not isinstance(verdict, dict):
+        raise RunError('Invalid verdict.json')
+    return verdict.get('completion') == 'interrupted'
+
+
+def upgrade_legacy(value: dict, actual_hash: str | None, events: list[dict]) -> dict:
+    # Versions 1 and 2 stored the empty digest for an absent initial document.
+    # A published nonempty proposal can still be identified unambiguously.
+    empty = content_hash('')
+    if value['document_bytes_sha256'] == empty and actual_hash in (None, empty):
+        raise RunError('Legacy checkpoint cannot distinguish an absent document from an empty file')
+    turn = value['state']['turns'] + 1
+    failures = {}
+    current = None
+    failed_attempts = set()
+    for event in events:
+        if event.get('event') == 'attempt':
+            current = event if value['attempts_current_turn'] and event.get('turn') == turn else None
+        elif event.get('event') == 'attempt_failed' and current is not None:
+            category = event.get('category')
+            attempt = current.get('attempt')
+            if (not isinstance(category, str) or category not in FAILURE_ATTEMPTS
+                    or type(attempt) is not int or not 1 <= attempt <= value['attempts_current_turn']
+                    or event.get('attempt') != attempt or event.get('agent') != current.get('agent')
+                    or attempt in failed_attempts):
+                raise RunError('Incomplete legacy failure history for the interrupted turn')
+            failed_attempts.add(attempt)
+            failures[category] = failures.get(category, 0) + 1
+    last = value['last_attempt']
+    if last and last['outcome'] == 'failed' and last['attempt'] not in failed_attempts:
+        raise RunError('Missing legacy failure category for the interrupted turn')
+    return {**value, 'schema_version': (PANEL_CHECKPOINT_SCHEMA_VERSION if value['schema_version'] == 2
+                                       else CHECKPOINT_SCHEMA_VERSION),
+            'failures_current_turn': failures, 'finalized': False}
+
+
+def reconcile(value: dict, actual_hash: str | None, audit: dict | None) -> tuple[dict, list[dict]]:
     """Pure recovery decision; never publish a proposal or touch the document."""
     recovered = deepcopy(value)
     state, pending = recovered['state'], recovered['pending']
     allowed = [state] + ([pending['staged_state']] if pending else [])
+    # terminal() commits error/limit counters before mirroring them to state.json.
+    if (state['status'] in ('error', 'limit_reached') and isinstance(audit, dict)
+            and audit.get('status') == 'running' and audit.get('error') == ''
+            and type(audit.get('attempts')) is int and 0 <= audit['attempts'] <= state['attempts']):
+        allowed.append({**state, 'status': 'running', 'error': '', 'attempts': audit['attempts']})
     if audit is not None and audit not in allowed:
         raise RunError('Divergent audit state: state.json differs from checkpoint')
     events = []
@@ -385,6 +454,7 @@ def reconcile(value: dict, actual_hash: str, audit: dict | None) -> tuple[dict, 
                              document_bytes_sha256=pending['after_sha256'],
                              status=pending['staged_state']['status'], attempts_current_turn=0,
                              in_flight=None, last_attempt=None)
+            recovered['failures_current_turn'] = {}
             events = pending['finding_events'] + [review_event(pending)]
         elif actual_hash == pending['before_sha256']:
             events = [{'event': 'proposal_discarded', 'turn': pending['turn'], 'agent': pending['agent']}]
@@ -411,13 +481,8 @@ class Journal:
         self.store, self.value = store, deepcopy(value)
 
     @classmethod
-    def create(cls, store, config, state, manifest, context, created_at, deadline):
-        try:
-            document_bytes = read_input(Path(manifest['document']), follow_symlinks=False)
-        except FileNotFoundError:
-            document_bytes = b''
-        if normalize(document_bytes.decode('utf-8')) != state['plan']:
-            raise RunError('document changed outside Duo before checkpoint creation')
+    def create(cls, store, config, state, manifest, context, created_at, deadline, plan):
+        plan.check()
         schema = (PANEL_CHECKPOINT_SCHEMA_VERSION if config.reviewers else CHECKPOINT_SCHEMA_VERSION)
         value = dict(schema_version=schema, duo_version=__version__, run_id=store.path.name,
                      segment=0, sequence=0, created_at=created_at, updated_at=created_at,
@@ -429,8 +494,8 @@ class Journal:
                              'context': [{k: item[k] for k in ('artifact', 'sha256', 'bytes')}
                                          for item in context]}, state=deepcopy(state),
                      document_sha256=content_hash(state['plan']),
-                     document_bytes_sha256=hashlib.sha256(document_bytes).hexdigest(),
-                     attempts_current_turn=0,
+                     document_bytes_sha256=plan.bytes_sha256,
+                     attempts_current_turn=0, failures_current_turn={}, finalized=False,
                      in_flight=None, last_attempt=None, pending=None, approval_epoch=0,
                      segments=[{'segment': 0, 'started_at': created_at, 'from_sequence': 0}])
         if config.reviewers:
@@ -461,11 +526,24 @@ class Journal:
                    in_flight={'agent': agent, 'turn': state['turns'] + 1,
                               'attempt': attempt, 'reserved_at': timestamp()})
 
-    def failed(self, error, outcome='failed'):
+    def failed(self, error, outcome='failed', *, category=None):
         flight = self.value['in_flight']
         if flight:
             last = {k: flight[k] for k in ('agent', 'turn', 'attempt')}
-            self.write(in_flight=None, last_attempt={**last, 'outcome': outcome, 'error': error})
+            failures = dict(self.value['failures_current_turn'])
+            if category is not None:
+                failures[category] = failures.get(category, 0) + 1
+            self.write(in_flight=None, last_attempt={**last, 'outcome': outcome, 'error': error},
+                       failures_current_turn=failures)
+
+    def exhausted_failure(self) -> str | None:
+        for category, count in self.value['failures_current_turn'].items():
+            limit = FAILURE_ATTEMPTS[category]
+            if limit is not None and count >= limit:
+                last = self.value['last_attempt']
+                reason = last['error'] if last else category
+                return f"{self.value['state']['next_agent']}: {reason} ({category} attempt limit reached)"
+        return None
 
     def intent(self, state, staged, agent, decision, events):
         # All turn snapshots, including unchanged approvals, have fixed names.
@@ -483,7 +561,8 @@ class Journal:
         published_hash = (self.value['pending']['after_sha256'] if self.value['pending']
                           else self.value['document_bytes_sha256'])
         self.write(document_bytes_sha256=published_hash, state=state, status=state['status'], document_sha256=content_hash(state['plan']),
-                   pending=None, in_flight=None, last_attempt=None, attempts_current_turn=0)
+                   pending=None, in_flight=None, last_attempt=None, attempts_current_turn=0,
+                   failures_current_turn={})
 
     def terminal(self, state):
         if self.value['pending']:
@@ -511,7 +590,13 @@ class Journal:
         self.failed('Previous attempt was interrupted', 'interrupted')
         self.store.event({'event': 'interrupted', 'segment': self.value['segment']})
 
-    def recover(self, config):
+    def finalize(self):
+        # The result (or setup error) and verdict must survive before cleanup
+        # can treat this run as finished.
+        fsync_directory(self.store.path)
+        self.write(finalized=True)
+
+    def recover(self, config, plan=None):
         """Validate all referenced records before writing recovery artifacts."""
         path, value = self.store.path, self.value
         manifest = read_record(path / 'manifest.json')
@@ -541,11 +626,10 @@ class Journal:
             data = read_input(path / f"plan-{state['turns']:03d}.md", follow_symlinks=False)
             if hashlib.sha256(data).hexdigest() != content_hash(state['plan']):
                 raise RunError('Snapshot hash mismatch')
-        try:
-            data = read_input(Path(value['document']), follow_symlinks=False)
-        except FileNotFoundError:
-            data = b''
-        actual_hash = hashlib.sha256(data).hexdigest()
+        if plan is None:
+            document = Path(value['document'])
+            plan = PlanFile(document.parent, document.name)
+        actual_hash = plan.bytes_sha256
         audit_path = path / 'state.json'
         audit = read_record(audit_path) if audit_path.exists() or audit_path.is_symlink() else None
         # Parse the bounded event log before any mutations. A torn tail is refused.
@@ -570,8 +654,10 @@ class Journal:
                         and {**audit, 'approved': []} == value['state']):
                     audit = {**audit, 'approved': []}
                     break
+        if value['schema_version'] < 3:
+            value = upgrade_legacy(value, actual_hash, recorded)
         recovered, events = reconcile(value, actual_hash, audit)
-        if normalize(data.decode('utf-8')) != recovered['state']['plan']:
+        if plan.initial != recovered['state']['plan']:
             raise RunError('Published bytes do not match the committed normalized document')
         epochs = {}
         invalidated = {}
@@ -626,6 +712,9 @@ class Journal:
         self.value = recovered
         # The old pending intent explains either audit state until this commit.
         self.write()
+        if recovered['segment'] and manifest.get('segments') != recovered['segments']:
+            manifest['segments'] = recovered['segments']
+            self.store.json('manifest.json', manifest)
         return deepcopy(recovered['state']), tuple(context), manifest
 
     def start_segment(self, state, manifest):
