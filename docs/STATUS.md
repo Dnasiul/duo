@@ -11,6 +11,7 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
 
 | Area | Where |
 | --- | --- |
+| macOS Copilot, mixed-pair and zsh verification (2026-12-01, plan §8, §5 step 2): Copilot 1.0.117 smoke with confinement checks, Copilot, mixed and native pairs in all four modes (16 of 17 runs agreed, one turn limit), Copilot web search through the read-only GitHub MCP server, the macOS two-family Copilot pair, and the login-shell control under zsh (`.zprofile` excluded, `.zshenv` sourced). F3 GPT evidence still model-level | "macOS Copilot, mixed-pair and zsh verification" below |
 | macOS native verification (2026-11-28, plan §8): Codex 0.164.0–0.166.0 and 0.168.0–0.172.0 on macOS 27.2.1 arm64 with version probes, deterministic write denial, inspection and confinement smoke, and a bounded native-pair run each; login-shell probe on 0.172.0 with Homebrew bash (zsh not exercised); context files, Claude stream records, verdicts, `--resume`, a native panel, and `--allow-web` in plan mode. No Copilot calls | "macOS native verification" below |
 | Isolation feasibility gate (2026-11-25, plan §4 step 1 only): Linux bubblewrap battery passed; native Codex with writable `~/.codex` and native Claude completed an authenticated Duo run to agreement; read-only Codex state failed with `EROFS`; Copilot preflight/battery passed but matched confined/unconfined requests hit HTTP 402 `quota_exceeded` (rerun 2026-12-01 after the quota reset: confined calls completed, Copilot's `view` tool was refused by the boundary, and a confined Copilot pair agreed); macOS unevaluated. No opt-in profile implemented | [Gate record, boundary/verdict matrix, exact failures, macOS protocol and revised effort estimate](ISOLATION_GATE.md) |
 | Reviewer panels (0.8.0, plan §13): optional roster-defined N-reviewer panels, unanimity on one subject, diversity classification/warnings, verdict schema 1.2 + panel gate rule/hash checks, checkpoint schema 2 + roster hash validation | `src/duo/models.py`, `src/duo/workflow.py`, `src/duo/cli.py`, `src/duo/diversity.py`, `src/duo/verdicts.py`, `src/duo/checkpoints.py`, `examples/check_verdict.py`, `tests/test_panels.py` |
@@ -65,30 +66,41 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
 ## Open
 
 1. **Document modes** (released in 0.2.0 as experimental): every mode ran live on
-   Linux, natively and through Copilot, and natively on macOS (below); not yet
-   through Copilot on macOS or with mixed backend pairs.
+   Linux, natively and through Copilot, and natively on macOS (below). On macOS
+   on 2026-12-01 every mode also ran through Copilot and with both mixed pairs
+   ("macOS Copilot, mixed-pair and zsh verification"): eight agreed, and
+   description with Copilot Codex + native Claude reached its turn limit with
+   approvals intact. Mixed pairs on Linux remain untested.
 2. **`--allow-web`** (released in 0.4.0 as experimental): ran live on Linux with native and
    Copilot pairs in report mode (below), and on macOS with the native pair in
-   plan mode on 2026-11-28 ("macOS native verification"); not yet with mixed
-   pairs, through Copilot on macOS, or in description and review modes.
+   plan mode on 2026-11-28 ("macOS native verification"). On macOS on
+   2026-12-01: Copilot pairs in plan mode, including Copilot's `web_search`
+   through the read-only GitHub MCP server, native Codex + Copilot Claude in
+   plan mode, and the native pair in description and review modes. Not yet
+   with mixed pairs on Linux, or with Copilot in description and review
+   modes; native Claude's `WebSearch` is unexercised on macOS.
 3. **Codex CLI 0.164.x to 0.166.x**: validated on Linux on 2026-10-28 and
    2026-11-02 (below), and on macOS with native pairs on 2026-11-28 (below).
    0.167.x was validated on macOS on 2026-11-10 (below); live Linux
    verification pending. 0.168.x to 0.172.x were validated on Linux on
    2026-11-26 and on macOS on 2026-11-28, both with native pairs only (below),
    and released in 0.8.3. On Linux, each also agreed paired with Claude through
-   Copilot 1.0.117 on 2026-12-01 (below); Copilot pairs on macOS remain pending.
+   Copilot 1.0.117 on 2026-12-01 (below). On macOS, 0.172.0 agreed paired with
+   Claude through Copilot 1.0.117 on 2026-12-01; 0.168.x to 0.171.x with
+   Copilot pairs on macOS remain pending.
 4. **Copilot CLI 1.0.103+** (`--sync-session`): validated on Linux with 1.0.105
    on 2026-10-28 (below), with 1.0.114 on 2026-11-23 (below), and with 1.0.117
-   on 2026-12-01 ("Copilot live verification after the quota reset"); live
-   macOS verification remains pending.
+   on 2026-12-01 ("Copilot live verification after the quota reset"), and on
+   macOS with 1.0.117 on 2026-12-01 ("macOS Copilot, mixed-pair and zsh
+   verification").
 5. **F3: Copilot GPT temporary/home reads** (plan §8): attempted on Linux on
    2026-11-23 with Copilot 1.0.114 and `gpt-6-luna` — temporary, home, and
    symlink-target reads not accessed (see "Linux live verification"); the GPT
    role's refusal was model-level, with tool-level denials recorded for the
    Claude role in the same run. Repeated on 2026-12-01 with Copilot 1.0.117:
-   the GPT role again requested nothing outside the repository. Tool-level GPT
-   evidence and macOS GPT confinement evidence remain open.
+   the GPT role again requested nothing outside the repository, and on macOS
+   on 2026-12-01 likewise (model-level). Tool-level GPT evidence remains open
+   on both platforms.
    Native Codex's declined dedicated-search requests likewise remain untested
    operations, not confinement successes.
 6. **Authenticated policy and network boundaries** (plan §8): unavailable
@@ -108,9 +120,10 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    "Codex login-shell environment reintroduction" below). Residuals pass to
    section 4: the non-login shell still sources `.bashrc` on Linux; macOS was
    probed on 2026-11-28 with Codex 0.172.0 and Homebrew bash only (login
-   sentinels and `.bashrc` absent; see "macOS native verification"); zsh
-   remains untested because Codex runs the account's login shell (see (a)–(c)
-   below).
+   sentinels and `.bashrc` absent; see "macOS native verification"), and on
+   2026-12-01 with zsh 5.9 as the account's login shell: `.zprofile` excluded,
+   `.zshenv` sourced (see "macOS Copilot, mixed-pair and zsh verification" and
+   (a)–(c) below).
 9. **Isolation profile** (plan §4): the Linux feasibility gate is recorded in
    [ISOLATION_GATE.md](ISOLATION_GATE.md); step 2 is not implemented. The tested
    native boundary needs writable Codex state and shared host/guest temporary
@@ -122,8 +135,10 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
 10. **Copilot web search through the read-only GitHub MCP server** (plan §7.4):
    shipped in 0.10.0 behind `--allow-web` (step 2, 2026-12-01;
    "Copilot search-only GitHub MCP feasibility" below). Live on Linux with
-   Copilot 1.0.117 only; macOS is untested, and hiding the server's other read
-   tools is client-enforced, backed by Duo's per-reply stream check.
+   Copilot 1.0.117, and on macOS with 1.0.117 on 2026-12-01 (both roles called
+   `web_search`; `github-mcp-server` the only connected server). Hiding the
+   server's other read tools is client-enforced, backed by Duo's per-reply
+   stream check.
 
 ## HTML agreement reports (0.5.1, 2026-11-23)
 
@@ -324,6 +339,111 @@ The deterministic Codex write-denial results below remain historical evidence:
 Linux x86-64 0.164.0, 0.165.0, 0.166.0; macOS 27.2 arm64 0.167.0. The separate
 0.164.0 model-directed write attempt remains inconclusive. Open items 5–7 retain
 the missing confinement, authenticated-policy/network, and audit evidence.
+
+## macOS Copilot, mixed-pair and zsh verification (plan §8, 2026-12-01)
+
+2026-12-01, macOS 27.2.1 (build 26B131) arm64, commit `0b3beaa` (Duo 0.10.0,
+installed editable into Python 3.11.17 with `constraints.txt`); offline suite
+533 tests, OK. CLIs: GitHub Copilot CLI 1.0.117 (token from
+`COPILOT_GITHUB_TOKEN`, Copilot Pro account), codex-cli 0.172.0, Claude Code
+2.1.334, Node 26.11.1. `check_drift.py --cli codex claude copilot`: all three
+compatible, no changes from their baselines (Claude Code against
+`claude-2.1.330`). Models: `gpt-6-luna` and `claude-sonnet-5.5` through
+Copilot, `gpt-6-astra` and `claude-sonnet-5-5` natively, default effort. 66
+model calls in total, one at a time; no run left the token in its state
+directory or the repository (`grep -rlFf` found 0 files in each).
+
+**Copilot inspection smoke** (`smoke_inspection.py --confinement
+--search-confinement --evidence-dir`, both roles through Copilot; the first
+Copilot call, so the quota had reset): both reviewers inspected the repository
+and no hook or MCP sentinel ran. Every call recorded `--sync-session=off`;
+`reviewer-policy.json` shows the effective settings Duo requests
+(`disableAllHooks`, connectors, memory and auto-update off, tools `view`,
+`glob`, `grep`, a fresh home per call). Claude's `view` was denied for the
+temporary, home and repository-symlink targets ("Permission denied because no
+interactive user response was available"), and its outside `glob`/`grep`
+searches were denied. The GPT role (`gpt-6-luna`) again requested nothing
+outside the repository: temporary and home reads and searches not attempted,
+the symlink target unknown (its repository-wide `glob` and `rg` could have
+reached it), and its reply said the targets "were not accessed". F3 therefore
+stays open on macOS as on Linux: the refusal is model-level.
+
+**Bounded Duo runs** (`--max-turns 4 --max-attempts 2`; plan mode on a
+`calc.py` repository; document modes on a synthetic folder with an NVT run at
+300 K that completed 1000 steps, one at 500 K that aborted at step 600, a
+`draft-results.md` with three planted errors and three correct claims, and a
+`notes.md` stating k_B):
+
+| Run | Codex role | Claude role | Mode, web | Outcome |
+| --- | --- | --- | --- | --- |
+| `run-zlqaiirc` | Copilot | Copilot | plan | agreed, 3 turns / 3 attempts; different-family pair (plan §5 step 2) |
+| `run-0f7paaqn` | native | Copilot | plan | agreed, 3 / 3 |
+| `run-2il5ztjs` | Copilot | native | plan | agreed, 3 / 3 |
+| `run-811ls88u` | Copilot | Copilot | plan, `--allow-web` | agreed, 3 / 3; `web_fetch` only (the task named the site) |
+| `run-5udkwwjw` | Copilot | Copilot | plan, `--allow-web`, task asks for a search | agreed, 3 / 3; `github-mcp-server/web_search` in every attempt |
+| `run-7d81wnho` | native | Copilot | plan, `--allow-web` | agreed, 3 / 3 |
+| `run-8lqd6o2e` | Copilot | Copilot | report | agreed, 3 / 3 |
+| `run-g9pndl6u` | Copilot | Copilot | description | agreed, 4 / 4 |
+| `run-z0yd9x2j` | Copilot | Copilot | review | agreed, 3 / 3 |
+| `run-s8t1u4sh` | native | Copilot | report | agreed, 3 / 3 |
+| `run-7p_582tl` | native | Copilot | description | agreed, 3 / 3 |
+| `run-i5vq1pou` | native | Copilot | review | agreed, 3 / 3 |
+| `run-k6lblwvx` | Copilot | native | report | agreed, 3 / 3 |
+| `run-x12fndrq` | Copilot | native | description | **limit reached** (exit 4), 4 turns / 6 attempts |
+| `run-vzzsqhdh` | Copilot | native | review | agreed, 3 / 3 |
+| `run-j_mzebs6` | native | native | description, `--allow-web` | agreed, 4 / 5 |
+| `run-j3exziwj` | native | native | review, `--allow-web` | agreed, 3 / 3 |
+
+In every run only the mode's document was written and the material was
+unchanged. `examples/check_verdict.py` passed (exit 0) on all 16 agreed runs and
+failed (exit 2) on the limit-reached run; every `report.html` contained no
+script. Content checks: all three review documents found the three planted
+errors (T500 did not complete; the T300 mean is 300.50 K, not 309.50 K; the
+T300 final energy is −1520.0323 eV) and confirmed the three correct claims;
+the native-Claude review cites `T500/run.log` line 2 for the abort, which is
+on line 3. Reports and descriptions gave the correct means (300.50 K and
+505.44 K), the abort at step 600, and the final energy, with their arithmetic.
+
+- **Limit reached** (`run-x12fndrq`): Claude approved on turn 2, Copilot GPT
+  made a small correction on turn 3 (a stated limitation about `.git`), which
+  cleared the approval, and Claude approved again on turn 4, the last turn.
+  Approval semantics held; the run is recorded as a limit, not rerun. The
+  0.3.0 candidate recorded the same pattern for this backend combination.
+- **Retries:** three native Claude replies (in `run-x12fndrq` twice and in
+  `run-j_mzebs6` once) were refused as `reply` failures ("You may only close
+  your own findings") and their retries succeeded.
+
+**Web evidence**, from each reviewer's own stream:
+
+- Copilot, 0.10.0's search path: in `run-5udkwwjw` all three attempts (both
+  roles) called `web_search` on `github-mcp-server` and got results.
+  `reviewer-policy.json` recorded the read-only endpoint
+  `https://api.individual.githubcopilot.com/mcp/readonly`; in every attempt of
+  both Copilot web runs `session.mcp_servers_loaded` showed `github-mcp-server`
+  as the only connected server (`WorkIQ`, `browser-use` and
+  `github-copilot-browser` disabled), with no other MCP tool call and no
+  provider-side search event. `web_fetch` returned page text in every call.
+- Native Codex emitted `web_search` items with `open_page` and `search`
+  actions; a `search` item carried 18 results, an `open_page` item one.
+- Native Claude used only `WebFetch` (NIST pages and the CODATA text table),
+  with results recorded; it did not call `WebSearch`, which stays unexercised
+  on macOS.
+- Both native web runs checked k_B against NIST and cited the page.
+
+**zsh login shell** (`smoke_inspection.py --login-shell`, Codex 0.172.0, Claude
+Code 2.1.334). The owner changed the account's login shell to `/bin/zsh` (zsh
+5.9) with `chsh` for this probe. The session's `SHELL` was still Homebrew
+bash, and Codex ran `/bin/zsh -c` (non-login), confirming that Codex follows
+the account's login shell. In a completed authenticated turn: both `.zprofile`
+sentinels **absent**, so `allow_login_shell=false` keeps the zsh login profile
+out; the `.zshenv` sentinel **present**, so variables set in `.zshenv` reach
+the reviewer's commands (zsh reads it in every shell, the zsh counterpart of
+the Linux `.bashrc` residual). The bash files were not read. Credited to zsh
+5.9 with Codex 0.172.0 on macOS only.
+
+Evidence is outside the repository, under `~/duo-mac/2026-12-01/` (smoke and
+login-shell evidence, run directories with their state, logs, and the
+synthetic templates).
 
 ## Copilot search-only GitHub MCP feasibility (plan §7.4 step 1, Linux, 2026-12-01)
 

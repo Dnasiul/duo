@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- macOS Copilot, mixed-pair and zsh verification (2026-12-01, docs only;
+  `docs/STATUS.md`): Copilot CLI 1.0.117 on macOS with the inspection smoke and
+  confinement checks, Copilot, mixed and native pairs across plan, report,
+  description and review modes, Copilot's `web_search` through the read-only
+  GitHub MCP server, the two-family Copilot pair of plan §5 step 2, and the
+  login-shell control under zsh: `allow_login_shell=false` kept `.zprofile`
+  out, while `.zshenv` is sourced in every zsh and can still set variables in
+  the reviewer's commands (`docs/SECURITY.md` now says so). The Copilot GPT
+  role again made no outside read request, so F3 stays open.
+
 ## 0.10.0 (2026-12-01)
 
 ### Changed
