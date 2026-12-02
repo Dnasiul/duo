@@ -13,6 +13,12 @@
   out, while `.zshenv` is sourced in every zsh and can still set variables in
   the reviewer's commands (`docs/SECURITY.md` now says so). The Copilot GPT
   role again made no outside read request, so F3 stays open.
+- macOS follow-up (2026-12-01, docs only): Codex 0.168.0 to 0.171.0 paired
+  with Claude through Copilot on macOS, native Claude `WebSearch`, and Copilot
+  `--allow-web` in description and review modes, all agreed. With
+  `gpt-5.3-codex` in the GPT role, Copilot 1.0.117 denied its outside `view`
+  reads at tool level; its outside searches were not attempted, so F3 stays
+  open for searches and for `gpt-6-luna`.
 
 ## 0.10.0 (2026-12-01)
 
