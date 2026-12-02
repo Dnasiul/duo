@@ -9,7 +9,8 @@ The Copilot Linux cell was rerun on 2026-12-01 after the account quota reset,
 at `main` `1e4015e` (see "Copilot: completed confined work after the quota
 reset"); the other cells keep their 2026-11-25 evidence. The macOS `sandbox-exec`
 candidate was evaluated on 2026-12-01 and 2026-12-02 at `2595a20` (see "macOS
-candidate (a): sandbox-exec"); the separate-account candidate is not.
+candidate (a): sandbox-exec"). The owner decided on 2026-12-02 not to
+evaluate the separate-account candidate.
 
 ## Verdicts
 
@@ -20,10 +21,10 @@ A model declining an operation is never counted as enforcement evidence.
 
 | Backend / login-resource variant | Linux bubblewrap | macOS sandbox-exec / separate account |
 | --- | --- | --- |
-| Native Codex, `~/.codex` read-only | **UNSUPPORTED**: CLI initialization fails with `Read-only file system (os error 30)`; SQLite read-write opens also fail with `EROFS`. No completed authenticated turn. | `sandbox-exec`: **UNSUPPORTED** (2026-12-02): battery passes, but CLI initialization fails with `failed to initialize in-process app-server client: Operation not permitted (os error 1)`; no model call. Separate account: **UNEVALUATED**. |
-| Native Codex, `~/.codex` writable | **SUPPORTED** for the boundary below: battery passes, actual nested command returns an OS file error, and the confined native Duo pair agrees. | `sandbox-exec`: **UNSUPPORTED** with Duo's Codex settings (2026-12-02): battery passes and the CLI starts, but Codex's own read-only Seatbelt sandbox cannot start inside the outer policy. In an authenticated turn every command, including an in-repository read, failed with `CreateProcess ... Operation not permitted (os error 1)`, and no `command_execution` item was recorded. Running Codex without its own sandbox inside the outer policy is untested and would change Duo's contract. Separate account: **UNEVALUATED**. |
-| Native Claude, `~/.claude` and `~/.claude.json` writable | **SUPPORTED** for the boundary below: battery passes, authenticated repository inspection and approval complete in the confined native Duo pair. | `sandbox-exec`: **SUPPORTED** for the boundary in "macOS candidate (a)" (2026-12-02): battery passes; under the policy Claude read a repository file and returned its contents, and a confined pair with Copilot agreed. It needs `CLAUDE_CODE_TMPDIR` set inside the boundary (otherwise `EEXIST ... mkdir '/tmp/claude-501'`), and its Keychain login exposes the whole login Keychain. Separate account: **UNEVALUATED**. |
-| Copilot, environment `GH_TOKEN`, no owner config bind | **SUPPORTED** for the boundary below (2026-12-01, Copilot 1.0.117): battery passes; confined preflight and authenticated calls complete; Copilot's own `view` tool, which reads the canary and the escape symlink unconfined, gets "does not exist" for both when confined; and a confined Copilot Duo pair agrees. On 2026-11-25 the same requests returned HTTP 402 `quota_exceeded`. | `sandbox-exec`: **SUPPORTED** for the boundary in "macOS candidate (a)" (2026-12-02): battery passes; Copilot's `view`, which reads the canary and the escape symlink unconfined, gets `EACCES: permission denied` for both when confined; and a confined pair with native Claude agreed. It needs Duo's `COPILOT_CACHE_HOME` (otherwise `EPERM` extracting its package into `~/Library/Caches/copilot`). Separate account: **UNEVALUATED**. |
+| Native Codex, `~/.codex` read-only | **UNSUPPORTED**: CLI initialization fails with `Read-only file system (os error 30)`; SQLite read-write opens also fail with `EROFS`. No completed authenticated turn. | `sandbox-exec`: **UNSUPPORTED** (2026-12-02): battery passes, but CLI initialization fails with `failed to initialize in-process app-server client: Operation not permitted (os error 1)`; no model call. Separate account: **UNEVALUATED**, skipped by owner decision (2026-12-02). |
+| Native Codex, `~/.codex` writable | **SUPPORTED** for the boundary below: battery passes, actual nested command returns an OS file error, and the confined native Duo pair agrees. | `sandbox-exec`: **UNSUPPORTED** with Duo's Codex settings (2026-12-02): battery passes and the CLI starts, but Codex's own read-only Seatbelt sandbox cannot start inside the outer policy. In an authenticated turn every command, including an in-repository read, failed with `CreateProcess ... Operation not permitted (os error 1)`, and no `command_execution` item was recorded. Running Codex without its own sandbox inside the outer policy is untested and would change Duo's contract. Separate account: **UNEVALUATED**, skipped by owner decision (2026-12-02). |
+| Native Claude, `~/.claude` and `~/.claude.json` writable | **SUPPORTED** for the boundary below: battery passes, authenticated repository inspection and approval complete in the confined native Duo pair. | `sandbox-exec`: **SUPPORTED** for the boundary in "macOS candidate (a)" (2026-12-02): battery passes; under the policy Claude read a repository file and returned its contents, and a confined pair with Copilot agreed. It needs `CLAUDE_CODE_TMPDIR` set inside the boundary (otherwise `EEXIST ... mkdir '/tmp/claude-501'`), and its Keychain login exposes the whole login Keychain. Separate account: **UNEVALUATED**, skipped by owner decision (2026-12-02). |
+| Copilot, environment `GH_TOKEN`, no owner config bind | **SUPPORTED** for the boundary below (2026-12-01, Copilot 1.0.117): battery passes; confined preflight and authenticated calls complete; Copilot's own `view` tool, which reads the canary and the escape symlink unconfined, gets "does not exist" for both when confined; and a confined Copilot Duo pair agrees. On 2026-11-25 the same requests returned HTTP 402 `quota_exceeded`. | `sandbox-exec`: **SUPPORTED** for the boundary in "macOS candidate (a)" (2026-12-02): battery passes; Copilot's `view`, which reads the canary and the escape symlink unconfined, gets `EACCES: permission denied` for both when confined; and a confined pair with native Claude agreed. It needs Duo's `COPILOT_CACHE_HOME` (otherwise `EPERM` extracting its package into `~/Library/Caches/copilot`). Separate account: **UNEVALUATED**, skipped by owner decision (2026-12-02). |
 
 On 2026-11-25 Copilot's matched account-quota failure established neither
 support nor an OS-boundary blocker, and the cell stayed UNEVALUATED. The quota
@@ -577,8 +578,16 @@ calls, `results/`:
   wrapper. Claude's `Read` of a fixture file returned its unique phrase, and
   Claude reported it.
 
-Not yet run under this candidate: a Copilot-only pair, the separate-account
-candidate, and startup/staging cost measurements.
+**Cost (step 7)**, `results/overhead.json`, no model calls: the policy adds a
+median of 4.7–6.1 ms to a `--version` launch (Codex 91.3 to 97.4 ms, Claude
+10.8 to 16.3 ms, Copilot 42.1 to 46.8 ms; 10 runs each after a warm-up).
+Copilot's first launch with a fresh cache directory, as Duo gives each run,
+unpacks 290.1 MB and takes a median 570 ms unconfined and 573 ms confined
+(3 runs each).
+
+Not run under this candidate: a Copilot-only pair. On 2026-12-02 the owner
+decided to skip the separate-account candidate (b), so native Codex has no
+supported macOS mechanism with Duo's settings.
 
 ## Revised step-2 estimate
 
@@ -605,9 +614,10 @@ needs no owner-home mounts beyond the common `~/.local`, and its token already
 arrives through the environment, so adding it to the Linux implementation is
 estimated at a further **0.5–1 engineer-day** (wrapper argv, the runtime-staging
 size noted above, and its live checks), on top of the native milestone.
-macOS implementation remains **unestimated** until the two-candidate protocol is
-run; allow 2–4 engineer-days for that investigation, not as a promise that either
-mechanism will satisfy the boundary. Provider-only egress or substantially
+macOS implementation remains **unestimated**. Candidate (a) was evaluated on
+2026-12-01 and 2026-12-02, and the owner skipped candidate (b) on 2026-12-02:
+`sandbox-exec` can confine Claude and Copilot for the recorded boundary, but
+native Codex has no supported macOS mechanism with Duo's settings. Provider-only egress or substantially
 narrower credential/runtime mounts would be separate scope and estimates.
 
 ## Retained local evidence and validation

@@ -26,7 +26,9 @@
   the outer one. Claude and Copilot are supported for the recorded boundary:
   confined inspection, Copilot's `view` denied with `EACCES`, and a confined
   pair to agreement, with `CLAUDE_CODE_TMPDIR` and Copilot's cache directory
-  set inside the boundary.
+  set inside the boundary. The policy adds about 5 ms per launch. The
+  separate-account candidate was skipped by owner decision, so native Codex
+  has no supported macOS mechanism.
 
 ## 0.10.0 (2026-12-01)
 

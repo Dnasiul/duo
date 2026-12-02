@@ -144,8 +144,9 @@ releases are listed under "Done". `plan.md` is the improvement plan after 0.8.3
    2026-12-02 (confined inspection, Copilot `view` denied with `EACCES`, a
    confined pair to agreement), with two requirements: `CLAUDE_CODE_TMPDIR`
    and Copilot's cache directory set inside the boundary. Claude's login
-   exposes the whole login Keychain. The separate-account candidate (b) is
-   unevaluated. The gate's
+   exposes the whole login Keychain. On 2026-12-02 the owner decided to skip
+   the separate-account candidate (b), so native Codex has no supported macOS
+   mechanism. The gate's
    limited supported cells do not expand the deployment contract or establish
    provider-only network access.
 10. **Copilot web search through the read-only GitHub MCP server** (plan §7.4):
