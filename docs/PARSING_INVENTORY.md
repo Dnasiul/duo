@@ -1,6 +1,6 @@
 # Parsing dependency inventory (plan §6 step 1)
 
-Date: 2026-11-25. Updated 2026-11-27: site 9's final-answer contract (current `plan.md` §6 step 1) closes its unsafe-acceptance chains; it is reclassified RETRY/COST CHANGE. Sites 11a/11b (current §6 step 2) are reclassified SAFE REFUSAL; no site remains classified POTENTIAL UNSAFE ACCEPTANCE. Sites 3a, 3b and 12 now parse each CLI's own anchored version line (current §6 step 3), which closes their single-wrong-triple residuals. Current §6 step 4 moves retry decisions to one table of failure categories (`FAILURE_ATTEMPTS`, `src/duo/models.py:76-97`), lets structured fields decide before wording, and limits failures of the CLI's output format to one retry; site 4a is reclassified SAFE REFUSAL. Updated 2026-11-28 (current §6 step 5): each CLI's unknown-option rejection is recorded and replayed (sites 4a, 4c, 5a), recorded failure messages are replayed with shifted and unknown wording (site 6), and the fixture recorder replaces identifiers by key, closing its request-ID gap. Updated 2026-12-02: site 6 decides a Claude usage-credits refusal (HTTP 429 with `credits_required`) as `model` from its structured fields, so it is not retried, and line citations into `src/duo/adapters.py` are recomputed.
+Date: 2026-11-25. Updated 2026-11-27: site 9's final-answer contract (current `plan.md` §6 step 1) closes its unsafe-acceptance chains; it is reclassified RETRY/COST CHANGE. Sites 11a/11b (current §6 step 2) are reclassified SAFE REFUSAL; no site remains classified POTENTIAL UNSAFE ACCEPTANCE. Sites 3a, 3b and 12 now parse each CLI's own anchored version line (current §6 step 3), which closes their single-wrong-triple residuals. Current §6 step 4 moves retry decisions to one table of failure categories (`FAILURE_ATTEMPTS`, `src/duo/models.py:76-97`), lets structured fields decide before wording, and limits failures of the CLI's output format to one retry; site 4a is reclassified SAFE REFUSAL. Updated 2026-11-28 (current §6 step 5): each CLI's unknown-option rejection is recorded and replayed (sites 4a, 4c, 5a), recorded failure messages are replayed with shifted and unknown wording (site 6), and the fixture recorder replaces identifiers by key, closing its request-ID gap. Updated 2026-12-02: site 6 decides a Claude usage-credits refusal (HTTP 429 with `credits_required`) as `model` from its structured fields, so it is not retried, and line citations into `src/duo/adapters.py` are recomputed. Later the same day: sites 18-20 for diff review (`src/duo/diffs.py`).
 
 Scope: inventory with in-cycle remediation notes. This records current parsing dependencies on external CLI wording/shape and notes the minimal fail-closed guards landed in this cycle for sites 3a/3b and 4b, and a partial guard for site 9.
 
@@ -37,6 +37,9 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 | 15. Claude local `remote-settings.json` cache must equal `{}` | SAFE REFUSAL |
 | 16. Copilot `mcp get github-mcp-server` read-only endpoint check (`--allow-web`) | SAFE REFUSAL |
 | 17. `copilot_policy_event` MCP server and tool-call checks | SAFE REFUSAL |
+| 18. Diff review: `git diff-tree --raw` file list and the unified diff | SAFE REFUSAL |
+| 19. Diff review: binary detection (`--numstat` and the diff text) | SAFE REFUSAL |
+| 20. Diff review: `git status --porcelain=v1 -z` and `rev-parse` repository checks | SAFE REFUSAL |
 
 ## 1) `preferences_domain_absent`
 
@@ -270,6 +273,30 @@ Since current `plan.md` §6 step 2, each CLI is compared with the latest **revie
 - **Provenance:** the 1.0.117 streams in `tests/fixtures/copilot-1.0.117/` (`events-*-search.jsonl` with `--allow-web`, the others without; Linux); `test_copilot_streams_are_refused_outside_the_mcp_policy` refuses twelve mutations.
 - **Fallback:** a non-disabled server other than the built-in search server, an unreadable server list, an MCP tool call other than a read-only built-in `web_search`, or a provider-side search event without `--allow-web` refuses the reply as a `configuration` failure (no retry).
 - **Classification:** **SAFE REFUSAL** for the recorded fields. **Residual:** the server list event is not required, and a tool call is recognized as MCP only by these field names or the `web_search` tool name; if Copilot renamed all of them, an MCP call would pass this check, leaving the client's `--available-tools` list and, for writes, the read-only endpoint.
+
+## 18) Diff review file list and diff
+
+- **Location:** `src/duo/diffs.py:98-115` (`changed_files`) and `128-166` (`capture_change`); the same commands in `examples/check_verdict.py` (`change_hashes`), added 2026-12-02.
+- **Parsing dependency:** `git diff-tree -r -z --raw` records (`:old_mode new_mode old_blob new_blob status`, then the path) and the bytes of `git diff-tree -p` with the pinned options in `DIFF_ARGS`. Plumbing ignores the porcelain `diff.*` settings; quoting, prefixes, rename detection, context and algorithm are pinned, and user and system Git configuration is excluded from Duo's and the gate's git environment.
+- **Provenance:** `tests/test_diff_review.py` builds real repositories: the diff equals an independent `git diff-tree` run, repository `diff.*`/`color.ui`/`core.quotePath` settings leave its hash unchanged, and the gate recomputes the same hashes (`test_gate_uses_the_same_git_command`). Linux, git 2.34.
+- **Fallback:** a record that does not have that shape refuses with `RunError` before any model call; an empty change, a path or diff that is not UTF-8, or a diff over 1 MiB is refused. The diff is hashed as bytes and bound into the run's config, so a resume refuses if the rebuilt diff differs, and the gate fails if its recomputation differs.
+- **Classification:** **SAFE REFUSAL**. **Residual:** a git version that prints the same commits differently makes the gate's `--repo` recomputation fail (closed) rather than match.
+
+## 19) Diff review binary detection
+
+- **Location:** `src/duo/diffs.py:117-126` (`binary_paths`) and `BINARY_LINE` (`32`, checked at `161`).
+- **Parsing dependency:** `git diff-tree --numstat -z` marks a binary file with `-` added and `-` deleted lines; the unified diff shows one as `Binary files … differ` (or `GIT binary patch`).
+- **Provenance:** `test_binary_submodule_non_utf8_and_credentials_are_refused` and `test_binary_placeholder_in_the_diff_is_refused_without_numstat`, which disables the `--numstat` check and still refuses from the diff text.
+- **Fallback:** either signal refuses the change before any model call; submodule changes (mode 160000 in site 18's records) are refused too.
+- **Classification:** **SAFE REFUSAL**: the two signals are independent, so one format change does not let a binary change reach reviewers as an unreadable placeholder.
+
+## 20) Diff review repository checks
+
+- **Location:** `src/duo/diffs.py:56-68` (`resolve`) and `169-193` (`check_repository`), run at capture, under the repository lock, before each turn and after each reviewer call, and on resume.
+- **Parsing dependency:** `git rev-parse` printing one full commit ID, and `git status --porcelain=v1 -z --untracked-files=no` entries (two status characters, a space, the path; renames and copies followed by their source path).
+- **Provenance:** `test_unsupported_or_inconsistent_changes_are_refused_before_any_call`, `test_own_document_may_differ_but_nothing_else`, `test_repository_changes_during_the_run_stop_it` and `test_resume_rebuilds_the_change_and_refuses_a_moved_head`.
+- **Fallback:** an ID that is not 40 or 64 hex digits refuses; any tracked change other than Duo's own document, or a HEAD other than the reviewed head, stops the run as a local failure.
+- **Classification:** **SAFE REFUSAL**. **Residual:** untracked files are not checked; reviewers may read them, and the prompt names the captured diff as the subject.
 
 ## Considered and excluded
 

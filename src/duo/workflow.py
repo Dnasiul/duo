@@ -4,8 +4,8 @@ from copy import deepcopy
 import time
 from typing import Callable
 
-from .models import (MAX_RETRY_AFTER, STREAM_HINT, AgentError, AgentTimeout, Config, RunError, State, Turn,
-                     validate_review)
+from .models import (ASSESSMENT_PREFIX, MAX_RETRY_AFTER, STREAM_HINT, AgentError, AgentTimeout, Config,
+                     RunError, State, Turn, diff_assessment, validate_review)
 from .prompts import build_prompt, check_prompt_budget, revision_diff
 from .storage import ContextFile, PlanFile, RunStore, UserClarification, content_hash, timestamp, fsync_directory
 
@@ -98,8 +98,12 @@ class Reviewer:
                  context: tuple[ContextFile, ...] = (),
                  user_clarification: UserClarification | None = None, *,
                  checkpoints=None, absolute_deadline: float | None = None,
-                 turn_attempt_offset: int = 0):
+                 turn_attempt_offset: int = 0, change=None,
+                 repository_check: Callable[[], None] | None = None):
         self.context = context
+        # Diff review: the captured change, and a check that the repository
+        # still shows its head (see diffs.check_repository).
+        self.change, self.repository_check = change, repository_check
         self.user_clarification = user_clarification
         self.config, self.adapter, self.plan_file, self.store = config, adapter, plan, store
         self.progress, self.clock, self.sleep = progress, clock, sleep
@@ -114,8 +118,22 @@ class Reviewer:
                               self.config.mode, self.config.guidance, self.config.output,
                               self.config.allow_web, self.context, sizes,
                               user_clarification=self.user_clarification,
-                              panel=len(self.config.roster()) > 2)
+                              panel=len(self.config.roster()) > 2, change=self.change)
         return prompt, sizes
+
+    def check_subject(self) -> None:
+        self.plan_file.check()
+        if self.repository_check:
+            self.repository_check()
+
+    def check_assessment(self, state: State, result: dict) -> None:
+        if self.config.mode != "diff-review" or result["decision"] == "blocked":
+            return
+        document = result["plan"] if result["decision"] == "revise" else state["plan"]
+        if diff_assessment(document) is None:
+            action = "Revise it so that its" if result["decision"] == "approve" else "Its"
+            raise AgentError(f"{action} first line must be exactly \"{ASSESSMENT_PREFIX}accept\" or "
+                             f"\"{ASSESSMENT_PREFIX}changes requested\" (diff review)", category="reply")
 
     def check_startup_budget(self, state: State) -> None:
         prompt, sizes = self.prompt(state)
@@ -142,7 +160,7 @@ class Reviewer:
         if state["turns"] >= self.config.max_turns:
             state.update(status="limit_reached", error="Review turn limit reached")
             return
-        self.plan_file.check()
+        self.check_subject()
         agent = state["next_agent"]
         spec = self.config.spec(agent)
         roster = self.config.roster_ids()
@@ -164,7 +182,7 @@ class Reviewer:
             if remaining <= 0:
                 state.update(status="limit_reached", error="Run time limit reached")
                 return
-            self.plan_file.check()
+            self.check_subject()
             called = False
             # A timeout shortened by the deadline means the run ran out, not the CLI.
             capped = remaining < self.config.timeout
@@ -181,11 +199,12 @@ class Reviewer:
                 if self.progress:
                     self.progress(f"Turn {state['turns'] + 1}: {agent}, attempt {attempt}")
                 payload = self.adapter(agent, prompt, min(self.config.timeout, remaining))
-                self.plan_file.check()
+                self.check_subject()
                 if self.clock() >= self.deadline:
                     state.update(status="limit_reached", error="Run time limit reached")
                     return
                 result = validate_review(payload, state["plan"])
+                self.check_assessment(state, result)
                 findings, finding_events = stage_findings(
                     state, result, agent, attempt,
                     self.config.output or self.config.mode + ".md")
@@ -196,7 +215,7 @@ class Reviewer:
             except AgentError as exc:
                 if self.checkpoints and called:
                     self.checkpoints.failed(str(exc), category=exc.category)
-                self.plan_file.check()
+                self.check_subject()
                 self.store.event({"event": "attempt_failed" if called else "prompt_rejected",
                                   "agent": agent,
                                   "attempt": attempt, "error": str(exc),

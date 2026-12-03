@@ -18,7 +18,19 @@ MAX_CONTEXT_BYTES = 64 * 1024
 # Interim pending the owner decision: any finite ceiling narrows 0.4.6 compatibility.
 DEFAULT_MAX_PROMPT_BYTES = 512 * 1024
 # Kinds of document the reviewers can produce; each has its own checklist (prompts.py).
-DOCUMENT_MODES = ("plan", "report", "description", "review")
+DOCUMENT_MODES = ("plan", "report", "description", "review", "diff-review")
+# A diff review's first line states the outcome for the change; both reviewers
+# approve that document, so the outcome is agreed, not inferred from free text.
+ASSESSMENT_PREFIX = "Assessment: "
+ASSESSMENTS = {"accept": "accept", "changes requested": "changes-requested"}
+
+
+def diff_assessment(document: str) -> str | None:
+    """The outcome a diff review states on its first line, or None if it states none."""
+    first = document.split("\n", 1)[0]
+    if not first.startswith(ASSESSMENT_PREFIX):
+        return None
+    return ASSESSMENTS.get(first[len(ASSESSMENT_PREFIX):])
 SEVERITIES = ("info", "low", "medium", "high", "critical")
 DECISIONS = ("approve", "revise", "blocked")
 FINDING_STATUSES = ("open", "resolved", "dismissed")
@@ -230,6 +242,11 @@ class Config:
     allow_web: bool = False  # give reviewers web search and page fetching
     max_prompt_bytes: int = DEFAULT_MAX_PROMPT_BYTES
     reviewers: tuple[ReviewerSpec, ...] = ()
+    # Diff review only: full commit IDs and the SHA-256 of the captured diff,
+    # so a checkpoint binds the exact change under review.
+    diff_base: str = ""
+    diff_head: str = ""
+    diff_sha256: str = ""
 
     def __post_init__(self):
         for name in self.pass_env:
@@ -239,6 +256,18 @@ class Config:
                 raise ValueError(f"--pass-env cannot pass {name}: Duo controls Copilot settings")
         if self.mode not in DOCUMENT_MODES:
             raise ValueError(f"mode must be one of: {', '.join(DOCUMENT_MODES)}")
+        diff = (self.diff_base, self.diff_head, self.diff_sha256)
+        if self.mode == "diff-review":
+            if not (re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.diff_base)
+                    and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.diff_head)
+                    and re.fullmatch(r"[0-9a-f]{64}", self.diff_sha256)):
+                raise ValueError("diff review needs full base and head commit IDs and the diff SHA-256")
+            if self.reviewers:
+                raise ValueError("diff review does not support reviewer panels yet")
+            if self.skip_git_repo_check:
+                raise ValueError("diff review requires a Git repository")
+        elif any(diff):
+            raise ValueError("diff base, head and hash apply only to diff review")
         if len(self.guidance.encode("utf-8")) > MAX_TEXT_BYTES:
             raise ValueError(f"Instructions exceed the {MAX_TEXT_BYTES // 1024} KiB limit")
         if self.reviewers:

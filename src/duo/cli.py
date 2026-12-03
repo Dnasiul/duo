@@ -15,10 +15,11 @@ import threading
 from .adapters import CLIAdapter
 from .checkpoints import (Journal, config_payload, finalization_pending, load as load_checkpoint,
                           read_record, remaining_seconds)
+from .diffs import capture_change, check_repository, recapture
 from .diversity import classify_roster
 from .models import (CLAUDE_EFFORTS, CODEX_EFFORTS, COPILOT_EFFORTS, DEFAULT_CLAUDE_MAX_TURNS,
                      DOCUMENT_MODES, DEFAULT_MAX_PROMPT_BYTES, MAX_TEXT_BYTES, Config, ReviewerSpec, RunError,
-                     State, Terminated, Turn, new_secret, normalize)
+                     State, Terminated, Turn, diff_assessment, new_secret, normalize)
 from .prompts import plan_diff
 from .report import reviewer_versions, write_report
 from .storage import (PlanFile, RunStore, capture_context, load_blocked_source, read_input,
@@ -46,6 +47,10 @@ def parser() -> argparse.ArgumentParser:
                         help="Explicit stored blocked run to answer (requires --answer)")
     result.add_argument("--mode", choices=DOCUMENT_MODES, default="plan",
                         help="Document the reviewers produce (default: plan)")
+    result.add_argument("--base", help="Diff review: base commit of the change (required with "
+                                       "--mode diff-review)")
+    result.add_argument("--head", help="Diff review: head commit of the change; must be checked "
+                                       "out (default: HEAD)")
     result.add_argument("--instructions-file", type=Path,
                         help="UTF-8 review checklist replacing the mode's own; the review "
                              "protocol itself stays fixed")
@@ -107,6 +112,8 @@ def emit(summary: dict, as_json: bool) -> None:
         print(json.dumps(summary))
     else:
         print(f"{summary['status']}: {summary['message']}")
+        if summary.get("assessment"):
+            print(f"Assessment of the change: {summary['assessment']}")
         if summary.get("latest_review"):
             review = summary["latest_review"]
             label = review['agent'] + (" via Copilot" if review.get("backend") == "copilot" else "")
@@ -162,8 +169,12 @@ def outcome(state: State, document: str = "plan", reviewers: int = 2) -> dict:
         "limit_reached": "Review budget exhausted",
         "error": "Review failed",
     }.get(state["status"], "Review stopped")
-    return {"status": state["status"], "message": message,
-            "latest_review": latest, "turns": state["turns"], "attempts": state["attempts"]}
+    result = {"status": state["status"], "message": message,
+              "latest_review": latest, "turns": state["turns"], "attempts": state["attempts"]}
+    if document == "diff-review":
+        # Only an agreed review states an outcome both reviewers approved.
+        result["assessment"] = diff_assessment(state["plan"]) if state["status"] == "agreed" else None
+    return result
 
 
 def is_plan_file(path: Path, plan: Path) -> bool:
@@ -300,6 +311,19 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
         if not repo.is_dir():
             raise RunError("Target repository directory does not exist")
         document = output_path(args.output, args.mode, repo)
+        change = None
+        if args.mode == "diff-review":
+            if args.base is None:
+                raise RunError("--mode diff-review requires --base")
+            for option, value in (("--reviewer", args.reviewer), ("--answer", args.answer),
+                                  ("--skip-git-repo-check", args.skip_git_repo_check)):
+                if value:
+                    raise RunError(f"--mode diff-review does not support {option} yet")
+            change = capture_change(repo, args.base, args.head or "HEAD", document)
+        elif args.base is not None or args.head is not None:
+            raise RunError("--base and --head apply only to --mode diff-review")
+        diff = ({"diff_base": change.base, "diff_head": change.head, "diff_sha256": change.sha256}
+                if change is not None else {})
         for option, path in (("--task-file", args.task_file), ("--criteria-file", args.criteria_file),
                              ("--instructions-file", args.instructions_file),
                              *(("--context-file", path) for path in args.context_file)):
@@ -362,7 +386,7 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 codex_bin=args.codex_bin, claude_bin=args.claude_bin,
                 mode=args.mode, guidance=guidance, output=str(document.relative_to(repo)),
                 pass_env=tuple(args.pass_env), allow_web=args.allow_web,
-                max_prompt_bytes=args.max_prompt_bytes,
+                max_prompt_bytes=args.max_prompt_bytes, **diff,
             )
         diversity = diversity_summary(config, as_json=args.json)
         default_state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "duo"
@@ -391,6 +415,11 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 plan = PlanFile(document.parent, document.name)
             else:
                 plan.check()  # Bind the recorded current hash to the document at startup.
+            repository_check = None
+            if change is not None:
+                # The lock is held from here; the head and tracked files must still match.
+                repository_check = lambda: check_repository(repo, change.head, document)
+                repository_check()
             store = RunStore(state_dir)
             holder.append(store)
             state = initial_state(task, criteria, plan.initial, config)
@@ -398,10 +427,13 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 "started_at": timestamp(), "config": config_payload(config),
                 "task": task, "criteria": criteria, "document": str(document),
                 **({"answer": asdict(clarification)} if clarification is not None else {}),
+                **({"change": change.record()} if change is not None else {}),
             }
             store.json("manifest.json", manifest)
             store.snapshot(0, plan.initial)
             store.context(context)
+            if change is not None:
+                store.change(change)
             deadline = started + timedelta(seconds=config.max_seconds)
             journal = Journal.create(store, config, state, manifest,
                                      read_record(store.path / "context.json"),
@@ -414,7 +446,8 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                                 on_review=completed, context=context,
                                 user_clarification=clarification, checkpoints=journal,
                                 absolute_deadline=time.monotonic() + max(0, (
-                                    deadline - datetime.now(timezone.utc)).total_seconds()))
+                                    deadline - datetime.now(timezone.utc)).total_seconds()),
+                                change=change, repository_check=repository_check)
             reviewer.check_startup_budget(state)
             versions = adapter.preflight()
             if adapter.untested:
@@ -518,6 +551,12 @@ def resume(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 emit({**outcome(state, config.mode, len(config.roster())), **diversity,
                       "untested_cli": untested, "run_dir": str(store.path)}, args.json)
                 return EXIT_CODES[state["status"]]
+            change = repository_check = None
+            if config.mode == "diff-review":
+                # Rebuilt from the commits; it must be the diff the checkpoint recorded.
+                change = recapture(config.repo, config.diff_base, config.diff_head, document,
+                                   config.diff_sha256)
+                repository_check = lambda: check_repository(config.repo, change.head, document)
             adapter = CLIAdapter(config, store)
             versions = adapter.preflight()
             if adapter.untested:
@@ -533,7 +572,8 @@ def resume(args: argparse.Namespace, holder: list[RunStore]) -> int:
                     remaining_seconds(journal.value, datetime.now(timezone.utc)))),
                 progress=lambda message: print(message, file=sys.stderr, flush=True),
                 on_review=(lambda n, t, b, a: show_review(n, t, b, a, config.mode))
-                if args.show_conversation else None)
+                if args.show_conversation else None,
+                change=change, repository_check=repository_check)
             reviewer.check_startup_budget(state)
             invoking = True
             result = run_reviews(reviewer, state)

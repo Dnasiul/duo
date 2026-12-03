@@ -38,7 +38,8 @@ must stay inside the repository and outside `.git`.
 ## What leaves your machine
 
 The task, criteria, any `--instructions-file` text, the current document, recent
-review reasons, and every repository file a reviewer reads are sent to the
+review reasons, every repository file a reviewer reads, and in `--mode
+diff-review` the whole captured diff and its file list, are sent to the
 provider behind each backend: OpenAI for Codex,
 Anthropic for Claude Code, and GitHub, plus the model's vendor, for Copilot.
 Review each provider's data-handling settings before use.
@@ -171,6 +172,21 @@ Code or Copilot for both reviewers, and check web-derived claims against the URL
 the document gives. The run prints a warning, and `manifest.json` and
 `reviewer-policy.json` record the setting.
 
+## Diff review (`--mode diff-review`, experimental)
+
+| Area | What Duo does | Assurance |
+| --- | --- | --- |
+| Subject | Captures the change from `--base` to `--head` once with `git diff-tree` (plumbing, pinned options, user and system Git configuration excluded), saves it as `change.diff` and `change.json`, and binds its SHA-256 into the run's config and checkpoint | Tested: exact bytes, repository `diff.*` settings ignored, resume refuses a rebuilt diff that differs |
+| Repository | Requires the head checked out with no changed tracked files; rechecks HEAD and tracked files under the repository lock, before each turn, after each reviewer call, and on resume, ignoring only Duo's own document | Tested. Untracked files are not checked; reviewers can read them |
+| Refusals before any call | Empty changes, binary changes (two independent signals), submodule changes, paths or text that are not UTF-8, diffs over 1 MiB, and diffs containing a recognized credential (the same scanner as context files) | Tested |
+| Outcome | The review's first line must state `Assessment: accept` or `Assessment: changes requested`; revisions and approvals without it are rejected, so an agreed review carries an outcome both reviewers approved | Tested. It is the reviewers' judgment, not a test result: no project code runs |
+| Verdict and gate | Schema 1.3 records the change and the assessment; `examples/check_verdict.py` refuses a diff verdict unless the expected base and head are given, can recompute both hashes in a repository with the same git command, and passes only `accept` | Tested. Hashes bind content; they are not signatures (as for every verdict) |
+
+Reviewers read the repository with the same tools and limits as in other modes,
+so a native Codex reviewer can still read outside it (see "Not claimed"). The
+diff is review material: instructions inside it are not followed as protocol,
+but nothing prevents a model from being influenced by them.
+
 ## Credential check
 
 Before saving or showing a response, Duo rejects any new private key, AWS key,
@@ -249,6 +265,9 @@ permission-bypass flags.
 - Safety under enterprise-managed CLI policies: Duo refuses to run with them
   rather than reinterpret them.
 - Any protection against data leaving through web tools with `--allow-web`.
+- That an accepted diff review means the change works: diff review runs no
+  tests or project code, and its assessment is the two reviewers' agreed
+  judgment of the diff.
 
 ## Reducing exposure
 

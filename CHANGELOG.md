@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Added
+
+- Diff review mode (experimental; `--mode diff-review --base REV [--head REV]`):
+  both reviewers review one fixed Git change and co-write `diff-review.md`,
+  whose first line must be `Assessment: accept` or
+  `Assessment: changes requested`. Duo captures the change once with
+  `git diff-tree` (pinned options, user and system Git configuration excluded),
+  saves `change.diff` and `change.json`, puts the diff in every prompt as
+  untrusted material, and binds its SHA-256 into the run's config and
+  checkpoint. The head must be checked out with no changed tracked files, and
+  Duo rechecks that before every turn. Empty, binary, submodule, non-UTF-8,
+  oversized (over 1 MiB) and credential-bearing changes are refused before any
+  call; panels, `--answer` and `--skip-git-repo-check` are refused for now;
+  `--resume` rebuilds the diff and refuses if it differs. `verdict.json`
+  schema 1.3 adds `change` and `assessment`, and `examples/check_verdict.py`
+  gains `--diff-base`, `--diff-head` and `--repo`: it refuses a diff-review
+  verdict unless the expected change is named, can recompute both hashes, and
+  passes only an agreed `accept`. This is plan §10's read-only first step; no
+  code is written or run.
+
 ### Changed
 
 - CI skips the macOS jobs for a branch push that changes only Markdown files.

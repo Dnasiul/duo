@@ -25,6 +25,7 @@ from .verdicts import (PANEL_RULE, _array, _choice, _hash, _integer, _object, _p
 CHECKPOINT_SCHEMA_VERSION = 3
 PANEL_CHECKPOINT_SCHEMA_VERSION = 4
 MAX_CHECKPOINT_BYTES = 16 * 1024 * 1024
+DIFF_KEYS = ('diff_base', 'diff_head', 'diff_sha256')
 STATUSES = ('running', 'agreed', 'blocked', 'error', 'limit_reached')
 KEYS = set('schema_version duo_version run_id segment sequence created_at updated_at deadline '
            'max_seconds status repo document output config inputs state document_sha256 '
@@ -37,6 +38,10 @@ def config_payload(config: Config) -> dict:
     payload = json.loads(json.dumps({**asdict(config), 'repo': str(config.repo)}))
     if not config.reviewers:
         payload.pop('reviewers', None)
+    if config.mode != 'diff-review':
+        # Other modes keep the payload (and its hashes) they had before diff review.
+        for key in DIFF_KEYS:
+            payload.pop(key, None)
     return payload
 
 
@@ -110,6 +115,8 @@ def config_from(value: dict) -> Config:
     expected = {f.name for f in fields(Config)}
     payload = dict(value)
     payload.setdefault('reviewers', [])
+    for key in DIFF_KEYS:
+        payload.setdefault(key, '')
     _object(payload, expected, 'config')
     booleans = {'skip_git_repo_check', 'allow_untested_cli', 'allow_web'}
     integers = {'max_turns', 'max_attempts', 'history_limit', 'max_output_mb', 'max_run_mb',

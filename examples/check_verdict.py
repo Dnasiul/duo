@@ -9,6 +9,13 @@ against someone rewriting both the artifact and its subject or inputs.
 Pair verdicts are checked by default. Panel verdicts (schema 1.2) require
 `--rule unanimous-roster-approve-same-subject`; `--roster-sha256` can bind an
 expected roster hash.
+
+Diff-review verdicts (schema 1.3) are refused unless `--diff-base` and
+`--diff-head` name the change the consumer expects, and pass only when both
+reviewers agreed on "Assessment: accept". Without `--repo` the two values must
+be full commit IDs equal to the verdict's; with `--repo PATH` they may be any
+revisions, and the gate also recomputes the diff and file-list hashes there
+with the same git command Duo used (pinned in DIFF_ARGS and FILES_ARGS).
 """
 from __future__ import annotations
 
@@ -16,10 +23,20 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import os
 import re
+import subprocess
 import sys
 
 SEVERITIES = ("info", "low", "medium", "high", "critical")
+MODES = ("plan", "report", "description", "review", "diff-review")
+# Identical to duo.diffs (tests/test_diff_review.py keeps them in step).
+DIFF_ARGS = ("-c", "core.quotePath=false", "diff-tree", "-r", "-p", "--no-renames",
+             "--full-index", "--no-color", "--no-ext-diff", "--no-textconv",
+             "--src-prefix=a/", "--dst-prefix=b/", "--diff-algorithm=myers",
+             "--indent-heuristic", "-U3")
+FILES_ARGS = ("-c", "core.quotePath=false", "diff-tree", "-r", "-z", "--no-renames",
+              "--full-index", "--raw")
 RULE = "both-reviewers-approve-same-subject"
 PANEL_RULE = "unanimous-roster-approve-same-subject"
 
@@ -101,7 +118,7 @@ def validate_structure(value):
         text(value[field])
         if not value[field].strip():
             raise ValueError(f'empty {field}')
-    if value['mode'] not in ('plan', 'report', 'description', 'review'):
+    if value['mode'] not in MODES:
         raise ValueError('unknown mode')
     obj(value['subject'], 'kind path sha256 bytes')
     text(value['subject']['path'])
@@ -177,6 +194,74 @@ def validate_structure(value):
         raise ValueError('malformed audit references')
 
 
+def git(repo, *args):
+    env = {key: item for key, item in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=env,
+                            stdin=subprocess.DEVNULL, timeout=120)
+    if result.returncode:
+        raise ValueError(f"git failed: {result.stderr.decode('utf-8', 'replace').strip()[-200:]}")
+    return result.stdout
+
+
+def change_hashes(repo, base, head):
+    """(diff SHA-256, diff bytes, file-list SHA-256), computed as Duo computes them."""
+    data = git(repo, *DIFF_ARGS, base, head)
+    raw = git(repo, *FILES_ARGS, base, head).split(b"\0")
+    files = []
+    for index in range(0, len(raw) - 1, 2):
+        if not raw[index]:
+            break
+        old_mode, new_mode, old_blob, new_blob, status = raw[index].decode("ascii")[1:].split(" ")
+        files.append({"path": raw[index + 1].decode("utf-8"), "status": status, "old_mode": old_mode,
+                      "new_mode": new_mode, "old_blob": old_blob, "new_blob": new_blob})
+    files.sort(key=lambda item: item["path"])
+    return (hashlib.sha256(data).hexdigest(), len(data),
+            hashlib.sha256(canonical(files)).hexdigest())
+
+
+def check_change(value, args, require):
+    """Diff review: the verdict must cover the expected change and accept it."""
+    diff = value.get("mode") == "diff-review" or value.get("schema_version") == "1.3"
+    wanted = args.diff_base is not None or args.diff_head is not None
+    if not diff:
+        require(not wanted, "--diff-base/--diff-head require a diff-review verdict")
+        return
+    require(value.get("mode") == "diff-review" and value.get("schema_version") == "1.3",
+            "diff-review verdicts must use schema 1.3")
+    if args.diff_base is None or args.diff_head is None:
+        require(False, "diff-review verdict: pass --diff-base and --diff-head for the expected change")
+        return
+    change = value.get("change")
+    if not isinstance(change, dict):
+        require(False, "diff-review verdict lacks its change record")
+        return
+    require(change.get("kind") == "git-diff", "change kind must be git-diff")
+    base, head = args.diff_base, args.diff_head
+    if args.repo is not None:
+        try:
+            base = git(args.repo, "rev-parse", "--verify", "--end-of-options", base + "^{commit}").decode().strip()
+            head = git(args.repo, "rev-parse", "--verify", "--end-of-options", head + "^{commit}").decode().strip()
+        except (OSError, ValueError, subprocess.SubprocessError, UnicodeError) as exc:
+            require(False, f"cannot resolve the expected change in --repo: {exc}")
+            return
+    require(change.get("base") == base, "change base does not match --diff-base")
+    require(change.get("head") == head, "change head does not match --diff-head")
+    if args.repo is not None:
+        try:
+            diff_sha, diff_bytes, files_sha = change_hashes(args.repo, base, head)
+        except (OSError, ValueError, subprocess.SubprocessError, UnicodeError) as exc:
+            require(False, f"cannot recompute the change in --repo: {exc}")
+        else:
+            require(change.get("diff_sha256") == diff_sha and change.get("diff_bytes") == diff_bytes,
+                    "diff SHA-256 does not match the change recomputed in --repo")
+            require(change.get("files_sha256") == files_sha,
+                    "file-list SHA-256 does not match the change recomputed in --repo")
+    assessment = value.get("assessment")
+    require(assessment == "accept",
+            f"the reviewers did not accept the change (assessment: {assessment})")
+
+
 def check(value, args):
     errors = []
 
@@ -195,6 +280,7 @@ def check(value, args):
     if args.roster_sha256 is not None:
         require(bool(re.fullmatch(r"[0-9a-f]{64}", args.roster_sha256)),
                 "--roster-sha256 must be a SHA-256 hex digest")
+    check_change(value, args, require)
     require(value.get("complete") is True, "review is incomplete")
     require(value.get("completion") == "agreed", "review did not reach agreement")
     agreement = value.get("agreement")
@@ -390,6 +476,10 @@ def main(argv=None):
     parser.add_argument("--threshold", choices=SEVERITIES, default="high")
     parser.add_argument("--rule", default=RULE)
     parser.add_argument("--roster-sha256")
+    parser.add_argument("--diff-base", help="diff review: expected base commit")
+    parser.add_argument("--diff-head", help="diff review: expected head commit")
+    parser.add_argument("--repo", type=Path,
+                        help="diff review: resolve the expected commits and recompute the diff here")
     args = parser.parse_args(argv)
     try:
         value = json.loads(args.verdict.read_text(encoding="utf-8"))

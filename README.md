@@ -230,6 +230,7 @@ read-only review loop:
 | `report` | `report.md` | Claims supported by repository files, numbers quoted with sources, methods, limitations |
 | `description` | `description.md` | Accuracy, completeness, organization, what could not be inspected |
 | `review` | `review.md` | Findings correct, specific, located, ranked by severity |
+| `diff-review` | `diff-review.md` | A fixed Git change: correctness, edge cases, error handling, security, tests, documentation (see below) |
 
 The document under review is always one file: the existing one, if present, is
 the starting point, and both reviewers must approve the same version. Examples:
@@ -278,6 +279,49 @@ duo --repo ~/sim/SiH_MD --skip-git-repo-check --mode review \
   --task "Critically review the draft results section draft-results.md against T300/ and T500/" \
   --codex-model gpt-6-astra --claude-model claude-opus-5-5
 ```
+
+**Diff review** of a committed change, for example a branch against `main`:
+
+```sh
+git -C ~/code/md-driver switch restart-support   # the head must be checked out
+duo --repo ~/code/md-driver --mode diff-review --base main \
+  --task "Review the checkpoint/restart change" \
+  --criteria "Restarts must reproduce the trajectory bit for bit; tests cover it" \
+  --codex-model gpt-6-astra --claude-model claude-opus-5-5
+```
+
+Duo captures the change from `--base` to `--head` (default `HEAD`) once, as a
+full-index unified diff and file list, and hashes both. The head must be
+checked out with no changed tracked files, so what reviewers read in the
+working tree is the head they review; Duo rechecks that before every turn and
+stops if HEAD moves or a tracked file changes. The diff goes into every prompt
+as untrusted review material. Duo refuses, before any model call, an empty
+change, binary or submodule changes, text that is not UTF-8, a diff over 1 MiB,
+and a diff containing a recognized credential. Panels, `--answer`, and
+`--skip-git-repo-check` are not supported in this mode yet; `--resume` rebuilds
+the diff from the two commits and refuses if it differs.
+
+The review's first line must be exactly `Assessment: accept` or
+`Assessment: changes requested`; Duo rejects a revision without it and an
+approval of a document without it. Agreement therefore means both reviewers
+approved the review and the outcome it states. Duo never changes the code: the
+change stays as committed, and acting on the review is up to you.
+
+`verdict.json` uses schema 1.3 for diff reviews: the 1.0 fields plus `change`
+(base and head commits, the diff and file-list SHA-256, sizes) and
+`assessment` (`accept`, `changes-requested`, or `null` without agreement). The
+reference gate refuses a diff-review verdict unless you name the change you
+expect, and passes only an agreed `accept`:
+
+```sh
+python3 examples/check_verdict.py --verdict RUN_DIR/verdict.json \
+  --document ~/code/md-driver/diff-review.md \
+  --diff-base main --diff-head restart-support --repo ~/code/md-driver
+```
+
+With `--repo` the gate resolves the two revisions there and recomputes the diff
+and file-list hashes with the same git command; without it, `--diff-base` and
+`--diff-head` must be the full commit IDs recorded in the verdict.
 
 In each case the material stays untouched; Duo writes only the mode's document.
 Claude can read and search text files only, so it cannot open binary trajectories;

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import stat
 
-from .models import RunError
+from .models import RunError, diff_assessment
 from .prompts import plan_diff
 from .storage import atomic_write, content_hash
 
@@ -157,6 +157,15 @@ def render_report(run_dir: Path) -> str:
               ("Attempts", "Not recorded" if no_saved_state else state["attempts"])]
     if status == "agreed":
         fields.append(("Approved document SHA-256", final_hash))
+    change = manifest.get("change")
+    if isinstance(change, dict):
+        # Diff review: what was reviewed, and the outcome both reviewers approved.
+        fields += [("Base commit", change.get("base", "Not recorded")),
+                   ("Head commit", change.get("head", "Not recorded")),
+                   ("Diff SHA-256", change.get("diff_sha256", "Not recorded")),
+                   ("Changed files", change.get("files", "Not recorded"))]
+        assessment = diff_assessment(state["plan"]) if status == "agreed" else None
+        fields.append(("Assessment of the change", assessment or "None agreed"))
     parts.append(_fields(fields))
     parts.append("<h2>Reviewers</h2>")
     untested = versions.get("untested", [])

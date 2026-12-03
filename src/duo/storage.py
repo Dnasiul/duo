@@ -343,6 +343,11 @@ class RunStore:
                             "sha256": hashlib.sha256(item.data).hexdigest()})
         self.json("context.json", entries)
 
+    def change(self, change) -> None:
+        """Diff review: the exact diff reviewers saw, and its file list and hashes."""
+        atomic_write(self.path / "change.diff", change.data)
+        self.json("change.json", {**change.record(), "files": list(change.files)})
+
     def event(self, value: dict) -> None:
         with (self.path / "events.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps({"timestamp": timestamp(), **value}) + "\n")

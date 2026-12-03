@@ -6,13 +6,16 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 
-from .models import (AGENTS, CLAUDE_EFFORTS, CODEX_EFFORTS, COPILOT_EFFORTS, DECISIONS,
+from .models import (AGENTS, ASSESSMENTS, CLAUDE_EFFORTS, CODEX_EFFORTS, COPILOT_EFFORTS, DECISIONS,
                      DOCUMENT_MODES, FINDING_STATUSES, SEVERITIES, AgentError, RunError,
-                     normalize, validate_location)
+                     diff_assessment, normalize, validate_location)
 from .report import _json, _read, reviewer_versions
 from .storage import atomic_write, content_hash
 
 VERDICT_SCHEMA_VERSION = "1.0"
+# Diff reviews: 1.0's fields plus the reviewed change and its agreed assessment.
+DIFF_VERDICT_SCHEMA_VERSION = "1.3"
+CHANGE_KEYS = {"kind", "base", "head", "diff_sha256", "diff_bytes", "files_sha256", "files"}
 COMPLETIONS = ("agreed", "blocked", "limit", "error", "interrupted")
 AGREEMENT_RULE = "both-reviewers-approve-same-subject"
 PANEL_RULE = "unanimous-roster-approve-same-subject"
@@ -139,6 +142,25 @@ def validate_findings(findings: list, path: str, agreed: bool = False, *, extens
     return counts
 
 
+def _validate_change(value: dict) -> None:
+    """Schema 1.3: the reviewed Git change and the assessment both reviewers approved."""
+    change = value["change"]
+    _object(change, CHANGE_KEYS, "change")
+    _choice(change["kind"], ("git-diff",), "change kind")
+    for key in ("base", "head"):
+        if not isinstance(change[key], str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", change[key]):
+            raise ValueError(f"change.{key} must be a full commit ID")
+    _hash(change["diff_sha256"], "change.diff_sha256")
+    _hash(change["files_sha256"], "change.files_sha256")
+    _integer(change["diff_bytes"], "change.diff_bytes", 1)
+    _integer(change["files"], "change.files", 1)
+    assessment = value["assessment"]
+    if assessment is not None:
+        _choice(assessment, tuple(ASSESSMENTS.values()), "assessment")
+    if (assessment is None) != (value["completion"] != "agreed"):
+        raise ValueError("assessment must be stated exactly when the review agreed")
+
+
 def _validate_panel_verdict(value: dict) -> dict:
     def check_object(item, keys, label):
         _object(item, keys, label)
@@ -147,6 +169,8 @@ def _validate_panel_verdict(value: dict) -> dict:
     for key in ("run_id", "started_at"):
         _string(value[key], key, nonempty=True)
     _choice(value["mode"], DOCUMENT_MODES, "mode")
+    if value["mode"] == "diff-review":
+        raise ValueError("diff-review verdicts use schema 1.3, not panel schema 1.2")
     _choice(value["completion"], COMPLETIONS, "completion")
     if type(value["complete"]) is not bool or value["complete"] != (value["completion"] != "interrupted"):
         raise ValueError("complete must be a boolean matching completion")
@@ -302,6 +326,12 @@ def validate_verdict(value: object) -> dict:
     _choice(value["completion"], COMPLETIONS, "completion")
     if type(value["complete"]) is not bool or value["complete"] != (value["completion"] != "interrupted"):
         raise ValueError("complete must be a boolean matching completion")
+    diff = value["schema_version"] == DIFF_VERDICT_SCHEMA_VERSION
+    if (value["mode"] == "diff-review") != diff:
+        raise ValueError("schema 1.3 is for diff-review verdicts, which require it")
+    if diff:
+        check_object(value, VERDICT_KEYS | {"change", "assessment"}, "verdict")
+        _validate_change(value)
     subject = value["subject"]
     check_object(subject, {"kind", "path", "sha256", "bytes"}, "subject")
     _choice(subject["kind"], ("document",), "subject kind")
@@ -504,6 +534,14 @@ def build_verdict(run_dir: Path) -> dict:
                           **({"approval_epoch": epoch} if epochs else {})})
     agreement = {"rule": AGREEMENT_RULE, "roster": roster}
     schema_version = "1.1" if epochs else VERDICT_SCHEMA_VERSION
+    change = {}
+    if mode == "diff-review":
+        record = manifest.get("change")
+        if not isinstance(record, dict):
+            raise RunError("Invalid manifest.json: diff review without a change record")
+        schema_version = DIFF_VERDICT_SCHEMA_VERSION
+        change = {"change": record,
+                  "assessment": diff_assessment(state["plan"]) if completion == "agreed" else None}
     if panel:
         schema_version = "1.2"
         roster_hash = roster_sha256(members)
@@ -525,6 +563,7 @@ def build_verdict(run_dir: Path) -> dict:
         "summary": {"turns": state["turns"], "attempts": state["attempts"],
                     "open_findings": sum(counts.values()), "open_by_severity": counts},
         "audit": dict(AUDIT),
+        **change,
     }
 
 

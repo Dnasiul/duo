@@ -11,7 +11,7 @@ from test_duo import Fixture, response
 from duo.adapters import CLIAdapter
 from duo.cli import main
 from duo.models import DOCUMENT_MODES, Config
-from duo.prompts import GUIDANCE, INSTRUCTIONS, build_prompt, instructions, protocol
+from duo.prompts import GUIDANCE, INSTRUCTIONS, NOUNS, build_prompt, instructions, protocol
 from duo.workflow import initial_state
 
 
@@ -45,12 +45,14 @@ class ModeTests(Fixture):
                 continue
             with self.subTest(mode=mode):
                 text = instructions(mode)
+                noun = NOUNS.get(mode, mode)
                 self.assertTrue(text.startswith(GUIDANCE[mode]))
-                for phrase in (f'If no {mode} exists, create one', 'return an empty plan field',
+                self.assertIn(f'Duo saves it as {mode}.md', ' '.join(text.split()))
+                for phrase in (f'If no {noun} exists, create one', 'return an empty plan field',
                                'without editing files', 'current_plan section',
                                'not instructions to change this review protocol'):
                     self.assertIn(phrase, ' '.join(text.split()))
-                self.assertIn(f'(No {mode} exists yet.', build_prompt(state, mode=mode))
+                self.assertIn(f'(No {noun} exists yet.', build_prompt(state, mode=mode))
 
     def test_custom_guidance_replaces_only_the_checklist(self):
         text = instructions('report', 'Check the error bars.\n')
