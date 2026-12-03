@@ -417,25 +417,43 @@ def upgrade_legacy(value: dict, actual_hash: str | None, events: list[dict]) -> 
     if value['document_bytes_sha256'] == empty and actual_hash in (None, empty):
         raise RunError('Legacy checkpoint cannot distinguish an absent document from an empty file')
     turn = value['state']['turns'] + 1
+    reserved = value['attempts_current_turn']
     failures = {}
     current = None
     failed_attempts = set()
+    # Every attempt reserved in this turn must show how it ended: a logged
+    # failure with its category, or an interruption right after it. Otherwise
+    # a failure that was saved but never logged (a crash between the two) would
+    # be lost, and the upgraded run would get calls its retry limits forbid.
+    accounted = set()
     for event in events:
         if event.get('event') == 'attempt':
-            current = event if value['attempts_current_turn'] and event.get('turn') == turn else None
+            current = event if reserved and event.get('turn') == turn else None
         elif event.get('event') == 'attempt_failed' and current is not None:
             category = event.get('category')
             attempt = current.get('attempt')
             if (not isinstance(category, str) or category not in FAILURE_ATTEMPTS
-                    or type(attempt) is not int or not 1 <= attempt <= value['attempts_current_turn']
+                    or type(attempt) is not int or not 1 <= attempt <= reserved
                     or event.get('attempt') != attempt or event.get('agent') != current.get('agent')
                     or attempt in failed_attempts):
                 raise RunError('Incomplete legacy failure history for the interrupted turn')
             failed_attempts.add(attempt)
+            accounted.add(attempt)
             failures[category] = failures.get(category, 0) + 1
+        elif event.get('event') == 'interrupted' and current is not None:
+            if type(current.get('attempt')) is int:
+                accounted.add(current['attempt'])
+            current = None
     last = value['last_attempt']
     if last and last['outcome'] == 'failed' and last['attempt'] not in failed_attempts:
         raise RunError('Missing legacy failure category for the interrupted turn')
+    flight = value.get('in_flight')
+    for attempt in range(1, reserved + 1):
+        # Only the final reservation may have no outcome: the process stopped mid-call.
+        stopped = attempt == reserved and isinstance(flight, dict) and flight.get('attempt') == attempt
+        if attempt not in accounted and not stopped:
+            raise RunError('Incomplete legacy failure history for the interrupted turn: '
+                           f'attempt {attempt} has no recorded outcome')
     return {**value, 'schema_version': (PANEL_CHECKPOINT_SCHEMA_VERSION if value['schema_version'] == 2
                                        else CHECKPOINT_SCHEMA_VERSION),
             'failures_current_turn': failures, 'finalized': False}

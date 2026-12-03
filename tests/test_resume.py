@@ -602,6 +602,35 @@ class ResumeTests(Fixture):
                 self.assertEqual(adapter.call_count, 1)
                 self.assertEqual(self.record(path)['state']['attempts'], 2)
 
+    def test_legacy_upgrade_refuses_an_attempt_without_a_recorded_outcome(self):
+        # Found by a live diff review of the hardening change: attempt 1 failed
+        # with a logged stream failure; attempt 2 failed too, but the process died
+        # after saving it and before logging it; a pre-upgrade Duo then resumed,
+        # reserved attempt 3 and was interrupted, overwriting last_attempt. Two
+        # stream failures (the limit) happened, but only one is in the log.
+        def interrupted_sleep(_):
+            raise KeyboardInterrupt()
+
+        def reviewer(*args, **kwargs):
+            return Reviewer(*args, **kwargs, sleep=interrupted_sleep)
+        stream = AgentError('Malformed stream', category='stream')
+        with patch('duo.cli.Reviewer', side_effect=reviewer):
+            path = self.paused([stream], '--max-attempts', '5')
+        turn = self.record(path)['state']['turns'] + 1
+
+        def legacy(value):
+            value.update(schema_version=1, attempts_current_turn=3, in_flight=None,
+                         last_attempt={'agent': 'codex', 'turn': turn, 'attempt': 3,
+                                       'outcome': 'interrupted', 'error': 'Previous attempt was interrupted'})
+            del value['failures_current_turn'], value['finalized']
+        self.edit(path, legacy)
+        with (path / 'events.jsonl').open('a') as log:
+            for event in ({'event': 'attempt', 'agent': 'codex', 'turn': turn, 'attempt': 2},
+                          {'event': 'attempt', 'agent': 'codex', 'turn': turn, 'attempt': 3},
+                          {'event': 'interrupted', 'segment': 1}):
+                log.write(json.dumps({'timestamp': '2026-12-02T00:00:00+00:00', **event}) + '\n')
+        self.refused(path, 'attempt 2 has no recorded outcome')
+
     def test_crash_after_recording_permanent_failure_makes_no_new_call(self):
         original = Journal.failed
         def crash(journal, *args, **kwargs):

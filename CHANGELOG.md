@@ -32,7 +32,9 @@
 - New checkpoints use schema version 3 for the default pair and 4 for panels.
   `--resume` still accepts versions 1 and 2 and upgrades them in place, except
   a legacy checkpoint that recorded the same digest for a missing document and
-  an empty file, which it refuses as ambiguous. Duo 0.11.0 and earlier cannot
+  an empty file, which it refuses as ambiguous, and one whose current turn has
+  a reserved attempt with no recorded outcome (neither a logged failure nor an
+  interruption), whose failure counts cannot be rebuilt. Duo 0.11.0 and earlier cannot
   resume a version 3 or 4 checkpoint.
 
 ### Fixed
