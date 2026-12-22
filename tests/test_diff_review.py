@@ -19,9 +19,10 @@ from duo.adapters import CLIAdapter
 from duo.checkpoints import config_from, config_payload
 from duo.cli import main
 from duo.diffs import Change, capture_change, check_repository, recapture
-from duo.models import Config, RunError, diff_assessment
+from duo.models import AgentError, Config, RunError, diff_assessment
 from duo.report import render_report
 from duo.verdicts import validate_verdict
+from duo.workflow import Reviewer
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "examples" / "check_verdict.py"
@@ -167,6 +168,46 @@ class DiffReviewTests(Fixture):
                 self.assertRaisesRegex(RunError, "binary changes"):
             capture_change(self.repo, self.head, "HEAD", self.document)
 
+    def test_ignored_submodule_change_is_refused(self):
+        # diff-tree itself honors "ignore = all" and would omit the change.
+        nested = self.repo / "lib"
+        nested.mkdir()
+
+        def lib(*args):
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            subprocess.run(["git", "-C", str(nested), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                            "-c", "commit.gpgsign=false", *args], env=env, check=True, capture_output=True)
+        lib("init", "-q")
+        lib("commit", "-q", "--allow-empty", "-m", "one")
+        (self.repo / ".gitmodules").write_text(
+            '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n')
+        self.commit("add submodule", "lib", ".gitmodules")
+        base = self.rev("HEAD")
+        lib("commit", "-q", "--allow-empty", "-m", "two")
+        (self.repo / "calc.py").write_text("x = 1\n")
+        # Newer git needs --force to stage an ignored submodule.
+        self.commit("move submodule and edit", "--force", "lib", "calc.py")
+        with self.assertRaisesRegex(RunError, "submodule changes: lib"):
+            capture_change(self.repo, base, "HEAD", self.document)
+        # The gate's own file list sees it too, so its hashes cannot match a diff without it.
+        gate = load_gate()
+        self.assertIn(b"\0lib\0", gate.git(self.repo, *gate.FILES_ARGS, base, "HEAD"))
+
+    def test_base_must_be_an_ancestor_of_the_head(self):
+        self.git("checkout", "-q", "-b", "trunk", self.base)
+        (self.repo / "fix.py").write_text("fixed = True\n")
+        self.commit("fix on trunk only", "fix.py")
+        self.git("checkout", "-q", self.head)
+        with self.assertRaisesRegex(RunError, f"not an ancestor of the head.*--base {self.base}$"):
+            capture_change(self.repo, "trunk", "HEAD", self.document)
+        change = capture_change(self.repo, self.base, "HEAD", self.document)
+        self.assertEqual([item["path"] for item in change.files], ["calc.py", "tests/test_calc.py"])
+        self.git("checkout", "-q", "--orphan", "unrelated")
+        self.commit("unrelated")
+        with self.assertRaisesRegex(RunError, "no common ancestor"):
+            capture_change(self.repo, self.base, "HEAD", self.document)
+
     def test_repository_must_be_the_top_level(self):
         with self.assertRaisesRegex(RunError, "top level"):
             capture_change(self.repo / "tests", self.base, "HEAD", self.document)
@@ -272,19 +313,39 @@ class DiffReviewTests(Fixture):
         self.assertIn("require a diff-review verdict", failed.stderr)
 
     def test_assessment_line_is_required_to_revise_or_approve(self):
-        self.document.write_text("# Earlier review\nNo assessment line.\n")  # untracked
         code, summary, prompts = self.run_main(
             "--mode", "diff-review", "--base", self.base, "--max-attempts", "3",
-            replies=[response("approve"), response("revise", "# Review\nFine.\n"),
+            replies=[response("revise", "# Review\nFine.\n"),
                      response("revise", ACCEPT), response("approve"), response("approve")])
         self.assertEqual(code, 0, summary)
         events = [json.loads(line) for line in
                   (Path(summary["run_dir"]) / "events.jsonl").read_text().splitlines()]
         failures = [event for event in events if event["event"] == "attempt_failed"]
-        self.assertEqual([event["category"] for event in failures], ["reply", "reply"])
-        self.assertIn("Revise it so that its first line must be exactly", failures[0]["error"])
-        self.assertIn("Its first line must be exactly", failures[1]["error"])
+        self.assertEqual([event["category"] for event in failures], ["reply"])
+        self.assertIn("Its first line must be exactly", failures[0]["error"])
         self.assertIn("first line must be exactly", prompts[1])
+        # Approval is checked too, whatever the document's origin.
+        config = Config(self.repo, "c", "a", mode="diff-review", diff_base=self.base,
+                        diff_head=self.head, diff_sha256="a" * 64)
+        reviewer = Reviewer(config, None, None, None)
+        with self.assertRaisesRegex(AgentError, "Revise it so that its first line must be exactly"):
+            reviewer.check_assessment({"plan": "# Review\n"}, response("approve"))
+
+    def test_an_existing_review_is_refused_before_any_call(self):
+        code, summary, _ = self.run_main("--mode", "diff-review", "--base", self.base)
+        self.assertEqual(code, 0, summary)
+        (self.repo / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+        self.commit("another change", "calc.py")
+        code, summary, prompts = self.run_main("--mode", "diff-review", "--base", "HEAD~1",
+                                               replies=[response("approve"), response("approve")])
+        self.assertEqual((code, prompts), (1, []))
+        self.assertIn("diff-review.md already exists and may review another change", summary["message"])
+        self.assertEqual(self.document.read_text(), ACCEPT)
+        code, summary, _ = self.run_main("--mode", "diff-review", "--base", "HEAD~1", "--output", "second.md")
+        self.assertEqual(code, 0, summary)
+        self.document.write_text("\n")  # a blank file states no assessment
+        code, summary, _ = self.run_main("--mode", "diff-review", "--base", "HEAD~1")
+        self.assertEqual(code, 0, summary)
 
     def test_repository_changes_during_the_run_stop_it(self):
         def edit(*args):

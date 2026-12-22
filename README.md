@@ -233,7 +233,8 @@ read-only review loop:
 | `diff-review` | `diff-review.md` | A fixed Git change: correctness, edge cases, error handling, security, tests, documentation (see below) |
 
 The document under review is always one file: the existing one, if present, is
-the starting point, and both reviewers must approve the same version. Examples:
+the starting point (except in `diff-review`, which refuses one), and both
+reviewers must approve the same version. Examples:
 
 **Plan** (the default) for a change in a project:
 
@@ -284,11 +285,16 @@ duo --repo ~/sim/SiH_MD --skip-git-repo-check --mode review \
 
 ```sh
 git -C ~/code/md-driver switch restart-support   # the head must be checked out
-duo --repo ~/code/md-driver --mode diff-review --base main \
+duo --repo ~/code/md-driver --mode diff-review \
+  --base "$(git -C ~/code/md-driver merge-base main HEAD)" \
   --task "Review the checkpoint/restart change" \
   --criteria "Restarts must reproduce the trajectory bit for bit; tests cover it" \
   --codex-model gpt-6-astra --claude-model claude-opus-5-5
 ```
+
+`--base` must be an ancestor of the head. The merge base above is where the
+branch left `main`; if `main` has moved on since, Duo refuses `--base main`,
+because the diff would show the newer commits on `main` as removed.
 
 Duo captures the change from `--base` to `--head` (default `HEAD`) once, as a
 full-index unified diff and file list, and hashes both. The head must be
@@ -300,6 +306,10 @@ change, binary or submodule changes, text that is not UTF-8, a diff over 1 MiB,
 and a diff containing a recognized credential. Panels, `--answer`, and
 `--skip-git-repo-check` are not supported in this mode yet; `--resume` rebuilds
 the diff from the two commits and refuses if it differs.
+
+Every diff review starts from an empty document. Duo refuses to start if
+`diff-review.md` already has content, because it may review another change: move
+or delete it, or name a new file with `--output`.
 
 The review's first line must be exactly `Assessment: accept` or
 `Assessment: changes requested`; Duo rejects a revision without it and an
@@ -316,7 +326,8 @@ expect, and passes only an agreed `accept`:
 ```sh
 python3 examples/check_verdict.py --verdict RUN_DIR/verdict.json \
   --document ~/code/md-driver/diff-review.md \
-  --diff-base main --diff-head restart-support --repo ~/code/md-driver
+  --diff-base "$(git -C ~/code/md-driver merge-base main restart-support)" \
+  --diff-head restart-support --repo ~/code/md-driver
 ```
 
 With `--repo` the gate resolves the two revisions there and recomputes the diff
@@ -426,7 +437,7 @@ not establish a Copilot credit cap.
 | 3 | An agent needs a user decision (`blocked`) |
 | 4 | Review turn or run time limit reached |
 | 130 | Interrupted (Ctrl-C) |
-| 143 | Terminated by SIGTERM (129 for SIGHUP) |
+| 143 | Terminated by SIGTERM (129 for SIGHUP, unless it was already ignored, as under `nohup`) |
 
 A reviewer failure stays a failure (exit 1) even when the deadline then leaves
 no time to retry; exit 4 means the budget itself ran out, including a CLI call

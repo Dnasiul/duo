@@ -17,7 +17,7 @@ from unittest.mock import Mock, patch
 from duo.adapters import CLIAdapter, claude_failure, classify_failure, run_process
 from duo.cli import main
 from duo.models import (MAX_TEXT_BYTES, SECRET_PATTERNS, AgentError, Config, RunError,
-                        new_secret, validate_review)
+                        new_secret, validate_payload, validate_review)
 from duo.policy import CODEX_DISABLED
 from duo.prompts import build_prompt, revision_diff
 from duo.storage import content_hash, PlanFile, RunStore, atomic_write, read_input, run_lock
@@ -1075,6 +1075,40 @@ time.sleep(60)
         self.assertIn("Terminated by SIGTERM", json.loads(stdout)["message"])
         with self.assertRaises(ProcessLookupError):
             os.kill(reviewer, 0)
+
+    def test_sighup_ignored_by_nohup_stays_ignored(self):
+        import signal
+        seen = []
+
+        def record(argv):
+            seen.append(signal.getsignal(signal.SIGHUP))
+            return 0
+        before = signal.getsignal(signal.SIGHUP)
+        self.addCleanup(signal.signal, signal.SIGHUP, before)
+        with patch("duo.cli.run", side_effect=record):
+            for handler in (signal.SIG_IGN, signal.SIG_DFL):
+                signal.signal(signal.SIGHUP, handler)
+                self.assertEqual(main([]), 0)
+                self.assertEqual(signal.getsignal(signal.SIGHUP), handler)
+        self.assertEqual(seen[0], signal.SIG_IGN)
+        self.assertTrue(callable(seen[1]))
+
+    def test_unreadable_reply_text_is_retried(self):
+        from duo.adapters import parse_json
+        surrogate = json.dumps(response("revise", "cut off \ud83d"))
+        good = json.dumps(response("revise", "# Plan\n"))
+        approve = json.dumps(response("approve"))
+        for bad in (surrogate, "[" * 200000):
+            with self.subTest(bad=bad[:20]):
+                replies = iter([bad, good, approve, approve])
+                (self.repo / "plan.md").unlink(missing_ok=True)
+                with patch.object(CLIAdapter, "preflight", return_value={}), patch("duo.workflow.time.sleep"), \
+                        patch.object(CLIAdapter, "__call__", side_effect=lambda *a: validate_payload(
+                            parse_json(next(replies)))), \
+                        redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                    code = main(self.arguments())
+                summary = json.loads(out.getvalue())
+                self.assertEqual((code, summary["turns"], summary["attempts"]), (0, 3, 4), summary)
 
     def test_signal_handlers_are_restored(self):
         import signal

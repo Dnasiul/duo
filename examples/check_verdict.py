@@ -34,9 +34,9 @@ MODES = ("plan", "report", "description", "review", "diff-review")
 DIFF_ARGS = ("-c", "core.quotePath=false", "diff-tree", "-r", "-p", "--no-renames",
              "--full-index", "--no-color", "--no-ext-diff", "--no-textconv",
              "--src-prefix=a/", "--dst-prefix=b/", "--diff-algorithm=myers",
-             "--indent-heuristic", "-U3")
+             "--indent-heuristic", "--ignore-submodules=none", "-U3")
 FILES_ARGS = ("-c", "core.quotePath=false", "diff-tree", "-r", "-z", "--no-renames",
-              "--full-index", "--raw")
+              "--full-index", "--ignore-submodules=none", "--raw")
 RULE = "both-reviewers-approve-same-subject"
 PANEL_RULE = "unanimous-roster-approve-same-subject"
 

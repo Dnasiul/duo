@@ -19,15 +19,17 @@ from .models import MAX_TEXT_BYTES, RunError, new_secret, normalize
 
 # Plumbing (diff-tree) ignores the porcelain diff.* settings that change output
 # (prefixes, renames, order files, external diff, textconv, color). Quoting and
-# the algorithm are pinned too. examples/check_verdict.py uses the same argv.
+# the algorithm are pinned too. Submodules are never ignored: diff-tree would
+# otherwise omit a change to one whose .gitmodules entry sets "ignore = all".
+# examples/check_verdict.py uses the same argv.
 DIFF_ARGS = ("-c", "core.quotePath=false", "diff-tree", "-r", "-p", "--no-renames",
              "--full-index", "--no-color", "--no-ext-diff", "--no-textconv",
              "--src-prefix=a/", "--dst-prefix=b/", "--diff-algorithm=myers",
-             "--indent-heuristic", "-U3")
+             "--indent-heuristic", "--ignore-submodules=none", "-U3")
 FILES_ARGS = ("-c", "core.quotePath=false", "diff-tree", "-r", "-z", "--no-renames",
-              "--full-index", "--raw")
+              "--full-index", "--ignore-submodules=none", "--raw")
 NUMSTAT_ARGS = ("-c", "core.quotePath=false", "diff-tree", "-r", "-z", "--no-renames",
-                "--numstat")
+                "--ignore-submodules=none", "--numstat")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 BINARY_LINE = re.compile(r"^(Binary files .* differ|GIT binary patch)$", re.M)
 
@@ -64,6 +66,23 @@ def resolve(repo: Path, revision: str, label: str) -> str:
     if not COMMIT.fullmatch(commit):
         raise RunError(f"{label} did not resolve to a full commit ID")
     return commit
+
+
+def require_ancestor(repo: Path, base: str, head: str) -> None:
+    """The base must be in the head's history.
+
+    Otherwise the diff would also undo whatever the base gained since the two
+    diverged, and reviewers would see that as part of the change.
+    """
+    try:
+        common = git(repo, "merge-base", base, head).decode().strip()
+    except RunError as exc:
+        raise RunError("--base and --head have no common ancestor in this repository "
+                       "(a shallow clone may lack it)") from exc
+    if common != base:
+        raise RunError(f"--base ({base[:12]}) is not an ancestor of the head ({head[:12]}): the diff "
+                       "would show commits made only on the base as removed. Use their merge base: "
+                       f"--base {common}")
 
 
 @dataclass(frozen=True)
@@ -136,6 +155,7 @@ def capture_change(repo: Path, base_revision: str, head_revision: str, document:
     base = resolve(repo, base_revision, "--base")
     head = resolve(repo, head_revision, "--head")
     check_repository(repo, head, document)
+    require_ancestor(repo, base, head)
     try:
         files = changed_files(repo, base, head)
     except UnicodeError as exc:

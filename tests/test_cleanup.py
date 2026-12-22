@@ -67,6 +67,24 @@ class CleanupTests(unittest.TestCase):
         self.clean("--max-total-mb", "2.5", "--delete")
         self.assertEqual([run.exists() for run in runs], [False, True, True])
 
+    def test_files_and_runs_that_vanish_during_the_scan_are_tolerated(self):
+        run, gone = self.run_dir("run-busy", 40), self.run_dir("run-gone", 40)
+        (run / ".duo-temporary").write_text("x")
+        os.utime(run, (time.time() - 40 * DAY,) * 2)
+        original = Path.lstat
+
+        def lstat(path):
+            if path.name == ".duo-temporary" and path.exists():
+                path.unlink()  # a running Duo renames its temporary file
+            if path == gone and gone.exists():
+                shutil.rmtree(gone)
+            return original(path)
+        with patch.object(Path, "lstat", lstat):
+            code, text = self.clean("--older-than", "30")
+        self.assertEqual(code, 0)
+        self.assertIn("Would delete run-busy", text)
+        self.assertNotIn("run-gone", text)
+
     def test_active_run_is_never_deleted(self):
         store = RunStore(self.state)
         self.addCleanup(store.close)

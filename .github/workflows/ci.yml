@@ -36,7 +36,8 @@ jobs:
           if [ "$EVENT" = push ] && [ "$REF_TYPE" = branch ] \
               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
               && git merge-base --is-ancestor "$BEFORE" "$SHA"; then
-            changed=$(git diff --name-only "$BEFORE" "$SHA")
+            # Without --no-renames, renaming code to .md would list only the .md file.
+            changed=$(git diff --no-renames --name-only "$BEFORE" "$SHA")
             printf 'Changed files:\n%s\n' "$changed"
             if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qv '\.md$'; then
               macos=false

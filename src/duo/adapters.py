@@ -97,7 +97,7 @@ def parse_json(text: str, *, allow_fence: bool = False) -> object:
             text = match.group(1)
     try:
         return json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise AgentError("Agent returned missing or invalid JSON") from exc
 
 
@@ -202,6 +202,10 @@ def copilot_reply(path: Path, *, search: bool = False) -> object:
                     event = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                except RecursionError as exc:
+                    # Not skipped: an unread event could be one Duo's policy refuses.
+                    raise AgentError("Copilot stream has an event nested too deeply to read",
+                                     category="stream") from exc
                 if not isinstance(event, dict):
                     continue
                 kind = event.get("type")
@@ -363,7 +367,7 @@ def codex_error_text(events: Path) -> str:
     for line in read_tail(events, 8 * DIAGNOSTIC_BYTES).splitlines():
         try:
             event = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(event, dict):
             continue

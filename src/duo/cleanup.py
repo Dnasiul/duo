@@ -64,7 +64,10 @@ def runtimes(run: Path) -> list[Path]:
 def scan(runs_dir: Path) -> tuple[list[Run], list[str]]:
     runs, skipped = [], []
     for path in sorted(runs_dir.iterdir()):
-        info = path.lstat()
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue  # removed by another duo-clean
         if stat.S_ISLNK(info.st_mode):
             skipped.append(f"{path.name}: symbolic link, not followed")
             continue
@@ -72,9 +75,17 @@ def scan(runs_dir: Path) -> tuple[list[Run], list[str]]:
             if not path.name.startswith("."):  # e.g. .DS_Store
                 skipped.append(f"{path.name}: not a run directory")
             continue
-        modified = max([info.st_mtime] + [child.lstat().st_mtime for child in path.iterdir()])
+        modified = info.st_mtime
+        try:
+            for child in path.iterdir():
+                try:
+                    modified = max(modified, child.lstat().st_mtime)
+                except FileNotFoundError:
+                    pass  # a running Duo replaced one of its files
+            leftover = sum(tree_size(item) for item in runtimes(path))
+        except FileNotFoundError:
+            continue  # the whole run was removed
         size = run_usage(path)
-        leftover = sum(tree_size(item) for item in runtimes(path))
         protected, note = False, ""
         checkpoint = path / "checkpoint.json"
         if checkpoint.exists() or checkpoint.is_symlink():
@@ -164,7 +175,11 @@ def main(argv: list[str] | None = None) -> int:
         protected = run.recoverable and not args.include_recoverable
         if not delete_run and not (args.copilot_runtime and run.runtime) and not protected:
             continue
-        lock = try_lock(run.path)
+        try:
+            lock = try_lock(run.path)
+        except FileNotFoundError:
+            print(f"Skipped {run.path.name}: already removed")
+            continue
         if lock is None:
             print(f"Skipped {run.path.name}: in use by a running Duo")
             continue

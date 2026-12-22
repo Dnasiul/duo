@@ -276,15 +276,15 @@ Since current `plan.md` §6 step 2, each CLI is compared with the latest **revie
 
 ## 18) Diff review file list and diff
 
-- **Location:** `src/duo/diffs.py:98-115` (`changed_files`) and `128-166` (`capture_change`); the same commands in `examples/check_verdict.py` (`change_hashes`), added 2026-12-02.
-- **Parsing dependency:** `git diff-tree -r -z --raw` records (`:old_mode new_mode old_blob new_blob status`, then the path) and the bytes of `git diff-tree -p` with the pinned options in `DIFF_ARGS`. Plumbing ignores the porcelain `diff.*` settings; quoting, prefixes, rename detection, context and algorithm are pinned, and user and system Git configuration is excluded from Duo's and the gate's git environment.
+- **Location:** `src/duo/diffs.py:117-133` (`changed_files`) and `147-186` (`capture_change`); the same commands in `examples/check_verdict.py` (`change_hashes`), added 2026-12-02.
+- **Parsing dependency:** `git diff-tree -r -z --raw` records (`:old_mode new_mode old_blob new_blob status`, then the path) and the bytes of `git diff-tree -p` with the pinned options in `DIFF_ARGS`. Plumbing ignores the porcelain `diff.*` settings; quoting, prefixes, rename detection, context, algorithm and submodule handling (`--ignore-submodules=none`) are pinned, and user and system Git configuration is excluded from Duo's and the gate's git environment.
 - **Provenance:** `tests/test_diff_review.py` builds real repositories: the diff equals an independent `git diff-tree` run, repository `diff.*`/`color.ui`/`core.quotePath` settings leave its hash unchanged, and the gate recomputes the same hashes (`test_gate_uses_the_same_git_command`). Linux, git 2.34.
 - **Fallback:** a record that does not have that shape refuses with `RunError` before any model call; an empty change, a path or diff that is not UTF-8, or a diff over 1 MiB is refused. The diff is hashed as bytes and bound into the run's config, so a resume refuses if the rebuilt diff differs, and the gate fails if its recomputation differs.
 - **Classification:** **SAFE REFUSAL**. **Residual:** a git version that prints the same commits differently makes the gate's `--repo` recomputation fail (closed) rather than match.
 
 ## 19) Diff review binary detection
 
-- **Location:** `src/duo/diffs.py:117-126` (`binary_paths`) and `BINARY_LINE` (`32`, checked at `161`).
+- **Location:** `src/duo/diffs.py:136-144` (`binary_paths`) and `BINARY_LINE` (`34`, checked at `181`).
 - **Parsing dependency:** `git diff-tree --numstat -z` marks a binary file with `-` added and `-` deleted lines; the unified diff shows one as `Binary files … differ` (or `GIT binary patch`).
 - **Provenance:** `test_binary_submodule_non_utf8_and_credentials_are_refused` and `test_binary_placeholder_in_the_diff_is_refused_without_numstat`, which disables the `--numstat` check and still refuses from the diff text.
 - **Fallback:** either signal refuses the change before any model call; submodule changes (mode 160000 in site 18's records) are refused too.
@@ -292,8 +292,8 @@ Since current `plan.md` §6 step 2, each CLI is compared with the latest **revie
 
 ## 20) Diff review repository checks
 
-- **Location:** `src/duo/diffs.py:56-68` (`resolve`) and `169-193` (`check_repository`), run at capture, under the repository lock, before each turn and after each reviewer call, and on resume.
-- **Parsing dependency:** `git rev-parse` printing one full commit ID, and `git status --porcelain=v1 -z --untracked-files=no` entries (two status characters, a space, the path; renames and copies followed by their source path).
+- **Location:** `src/duo/diffs.py:58-68` (`resolve`), `71-87` (`require_ancestor`, at capture and on resume) and `189-213` (`check_repository`), run at capture, under the repository lock, before each turn and after each reviewer call, and on resume.
+- **Parsing dependency:** `git rev-parse` and `git merge-base` printing one full commit ID, and `git status --porcelain=v1 -z --untracked-files=no` entries (two status characters, a space, the path; renames and copies followed by their source path).
 - **Provenance:** `test_unsupported_or_inconsistent_changes_are_refused_before_any_call`, `test_own_document_may_differ_but_nothing_else`, `test_repository_changes_during_the_run_stop_it` and `test_resume_rebuilds_the_change_and_refuses_a_moved_head`.
 - **Fallback:** an ID that is not 40 or 64 hex digits refuses; any tracked change other than Duo's own document, or a HEAD other than the reviewed head, stops the run as a local failure.
 - **Classification:** **SAFE REFUSAL**. **Residual:** untracked files are not checked; reviewers may read them, and the prompt names the captured diff as the subject.

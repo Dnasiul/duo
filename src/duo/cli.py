@@ -215,10 +215,15 @@ def terminate(signum, frame) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run Duo; SIGTERM and SIGHUP stop it like Ctrl-C, including the reviewer CLI."""
+    """Run Duo; SIGTERM and SIGHUP stop it like Ctrl-C, including the reviewer CLI.
+
+    SIGHUP stays ignored if it already is, as under nohup.
+    """
     previous = {}
     if threading.current_thread() is threading.main_thread():
         for signum in (signal.SIGTERM, signal.SIGHUP):
+            if signum == signal.SIGHUP and signal.getsignal(signum) == signal.SIG_IGN:
+                continue  # started with nohup: keep running when the terminal closes
             previous[signum] = signal.signal(signum, terminate)
     try:
         return run(argv)
@@ -417,6 +422,11 @@ def review(args: argparse.Namespace, holder: list[RunStore]) -> int:
                 plan.check()  # Bind the recorded current hash to the document at startup.
             repository_check = None
             if change is not None:
+                if plan.initial.strip():
+                    # Nothing in the file says which change it reviewed, so
+                    # reviewers could approve an earlier assessment for this one.
+                    raise RunError(f"{document.relative_to(repo)} already exists and may review another "
+                                   "change; move or delete it, or pass --output with a new path")
                 # The lock is held from here; the head and tracked files must still match.
                 repository_check = lambda: check_repository(repo, change.head, document)
                 repository_check()

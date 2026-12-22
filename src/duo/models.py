@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+import json
 import math
 import re
 from pathlib import Path
@@ -396,6 +397,14 @@ def _finding_text(value: object, field: str) -> None:
 def validate_payload(value: object) -> dict:
     if not isinstance(value, dict) or set(value) != set(SCHEMA["required"]):
         raise AgentError("Response must contain only decision, plan, reason, findings, and finding_updates")
+    try:
+        # JSON escapes can spell half a surrogate pair, which cannot be stored.
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise AgentError("Response contains text that is not valid Unicode "
+                         "(an unpaired surrogate escape)") from None
+    except RecursionError:
+        raise AgentError("Response is nested too deeply") from None
     if any(not isinstance(value[k], str) for k in ("decision", "plan", "reason")):
         raise AgentError("Response decision, plan, and reason fields must all be strings")
     if value["decision"] not in SCHEMA["properties"]["decision"]["enum"]:

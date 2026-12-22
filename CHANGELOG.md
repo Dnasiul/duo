@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Diff review refuses a `--base` that is not an ancestor of the head, and names
+  the merge base to use instead. Duo compares the two commits directly, so with
+  `--base main` after `main` had moved on, reviewers saw the newer commits on
+  `main` as removed by the change.
+- Diff review refuses to start when its document already exists and is not
+  blank: move or delete it, or pass `--output`. The file does not say which
+  change it reviewed, so both reviewers could approve an earlier
+  `Assessment: accept` for a new change. `--resume` is unaffected.
+
+### Fixed
+
+- Diff review and `examples/check_verdict.py` no longer miss a submodule change
+  when `.gitmodules` or the repository's configuration ignores that submodule
+  (`ignore = all`). `git diff-tree` omitted it, so Duo did not refuse the change
+  and the gate could pass an `accept` that never mentioned it. Copies of the
+  gate need the same update. Hashes of changes without submodules are the same.
+- A run started with `nohup` keeps running when its terminal closes: Duo no
+  longer replaces an ignored SIGHUP with its own handler.
+- A reply containing an unpaired surrogate escape (half an emoji, for example)
+  or nested too deeply to parse is retried with feedback like any other
+  malformed reply, instead of ending the run.
+- `duo-clean` no longer fails when a running Duo replaces a file, or another
+  `duo-clean` removes a run, while it scans.
+- CI tests macOS when a push renames a code file to `.md`.
+
 ## 0.12.0 (2026-12-02)
 
 ### Added

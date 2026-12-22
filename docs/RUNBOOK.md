@@ -59,10 +59,12 @@ approval. The same blocked source can be answered more than once.
 does; everything below applies to it the same way). Duo writes it only after a
 revision is validated, replacing it atomically, so an interrupted, failed, or
 killed run never leaves a partial plan. Stopping Duo with Ctrl-C, SIGTERM, or
-SIGHUP also stops the reviewer CLI and everything it started.
+SIGHUP also stops the reviewer CLI and everything it started. Under `nohup`,
+SIGHUP stays ignored and the run continues.
 
 To start over, run the same command again: the new run reviews the saved plan
-with fresh approvals. To recover an interrupted run recorded by this version,
+with fresh approvals. (A diff review refuses an existing `diff-review.md`; move
+or delete it first, or pass `--output`.) To recover an interrupted run recorded by this version,
 use the explicit audit directory printed by Duo:
 
 ```sh
