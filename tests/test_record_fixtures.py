@@ -306,6 +306,15 @@ class SanitizerTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(self.recorder.scrub(raw), expected)
 
+    def test_text_scrub_replaces_paths_on_other_drives(self):
+        # A home-directory link can resolve to a mounted drive.
+        for raw, expected in (
+                ("/media/someone/0a1b/work/repo\nplan.md", "/media/user\nplan.md"),
+                ("/run/media/someone/disk/repo", "/media/user"), ("cd /mnt/data/repo; ls", "cd /media/user; ls"),
+                ("ls /media", "ls /media")):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.recorder.scrub(raw), expected)
+
     def test_committed_fixtures_are_fixed_points_of_the_recorder(self):
         """Re-sanitizing changes nothing, so every fixture meets today's recorder."""
         recorder = self.recorder

@@ -18,6 +18,13 @@ so hand-written fakes cannot drift from real formats unnoticed.
 | `codex-0.170.0` | the same probes (`exec --help` unchanged); JSON event stream and response of a live approval on Linux |
 | `codex-0.171.0` | the same probes (`exec --help` adds `--remote` and `--remote-auth-token-env`); JSON event stream and response of a live approval on Linux |
 | `codex-0.172.0` | the same probes (`exec --help` unchanged); JSON event stream and response of a live approval on Linux; unknown-option rejection (2026-11-28, Linux) |
+| `codex-0.173.0` | the same probes, with an empty `CODEX_HOME` (`exec --help` unchanged); JSON event stream and response of a live approval; unknown-option rejection (2026-12-23, Linux) |
+| `codex-0.174.0` | the same probes, with an empty `CODEX_HOME` (`exec --help` rewords `--remote`); JSON event stream and response of a live approval; unknown-option rejection (2026-12-23, Linux) |
+| `codex-0.175.0` | the same probes, with an empty `CODEX_HOME` (`exec --help` adds `--cloud` and `--env`, and calls `-c` deprecated); JSON event stream and response of a live approval; unknown-option rejection (2026-12-23, Linux) |
+| `codex-0.176.1` | the same probes, with an empty `CODEX_HOME` (`exec --help` rewords `--output-schema`); JSON event stream and response of a live approval; unknown-option rejection (2026-12-23, Linux) |
+| `codex-0.177.4` | the same probes, with an empty `CODEX_HOME` (`exec --help` unchanged); JSON event stream and response of a live approval; unknown-option rejection (2026-12-23, Linux) |
+| `codex-0.178.0` | the same probes, with an empty `CODEX_HOME` (`exec --help` unchanged); JSON event stream and response of a live approval; unknown-option rejection (2026-12-23, Linux) |
+| `codex-0.179.0` | the same probes, with an empty `CODEX_HOME` (`exec --help` adds `--subagents` and `--no-subagents`); JSON event stream and response of a live approval; unknown-option rejection (2026-12-23, Linux) |
 | `claude-2.1.296` | version, `--help`, `doctor`; success envelope; unrecognized-model envelope (`is_error: true` with `subtype: "success"`) and stderr |
 | `claude-2.1.332` | unknown-option rejection only (2026-11-28, Linux); no probes were recorded for this version |
 | `claude-2.1.333` | result envelope only: a usage-credits refusal (HTTP 429, `api_error_code: "credits_required"`) for `claude-fable-5-2` (2026-12-02, Linux), sanitized with the recorder's Claude event sanitizer; no probes were recorded for this version |

@@ -302,7 +302,7 @@ Since current `plan.md` §6 step 2, each CLI is compared with the latest **revie
 ## 21) `refuse_codex_subagents`
 
 - **Location:** `src/duo/adapters.py` (`CODEX_SUBAGENT_ITEMS`, `refuse_codex_subagents`), run on native Codex's JSONL events after every exit and after a timeout.
-- **Parsing dependency:** an event whose `item.type` is `collab_tool_call` or `sub_agent_activity`. A refused call to a tool Codex does not offer is a `tool_call` item (0.178.0 and later) or no event, and does not count.
+- **Parsing dependency:** an event whose `item.type` is `collab_tool_call` or `sub_agent_activity`. A refused call to a tool Codex does not offer is a `tool_call` item (0.178.0 and later) or no event, and does not count; the same versions log every ordinary `exec` call as `tool_call` too.
 - **Provenance:** events of real CLIs, 0.162.1 to 0.180.0, driven by a fake model server on Linux (2026-12-22): all 23 runs that started a subagent are refused, and all 92 without one, plus 33 saved live Codex logs, are accepted. `test_codex_subagent_activity_stops_the_run` and `test_refused_or_quoted_subagent_calls_do_not_stop_the_run`.
 - **Fallback:** `agents.enabled=false` is the control; this check is a backstop. Subagent activity is a `configuration` failure (one attempt).
 - **Classification:** **SAFE REFUSAL**. **Residual:** renamed item types would go unnoticed, and before 0.176.0 a subagent that is never waited for leaves no event.

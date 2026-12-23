@@ -93,7 +93,7 @@ sys.stdout.write(outputs[key])
                 self.assertEqual(result["changes"], {})
 
     def test_new_release_with_working_controls_is_untested(self):
-        for agent, version in (("codex", "0.173.0"), ("claude", "2.2.0"), ("copilot", "1.1.0")):
+        for agent, version in (("codex", "0.180.0"), ("claude", "2.2.0"), ("copilot", "1.1.0")):
             with self.subTest(agent=agent):
                 result = self.check(agent, version=version)
                 self.assertEqual(result["status"], "untested-version", result)
@@ -232,7 +232,8 @@ sys.stdout.write(outputs[key])
     def test_latest_reviewed_baseline_at_or_below_version_is_used(self):
         entries = self.drift.load_baselines(self.drift.MANIFEST)
         for version, expected in (((0, 162, 1), "codex-0.162.1"), ((0, 169, 5), "codex-0.169.1"),
-                                  ((0, 172, 0), "codex-0.172.0"), ((0, 180, 0), "codex-0.172.0")):
+                                  ((0, 172, 0), "codex-0.172.0"), ((0, 176, 0), "codex-0.175.0"),
+                                  ((0, 180, 0), "codex-0.179.0")):
             with self.subTest(version=version):
                 name, texts, problems = self.drift.baseline(entries, "codex", version)
                 self.assertEqual((name, problems), (expected, []))

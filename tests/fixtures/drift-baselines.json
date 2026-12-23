@@ -176,6 +176,104 @@
       ]
     },
     {
+      "cli": "codex",
+      "version": "0.173.0",
+      "files": [
+        {
+          "path": "codex-0.173.0/exec-help.txt",
+          "sha256": "34ddfe0641ace4caaad89106468d9121bfa81978990eba230dc810985d00310d"
+        },
+        {
+          "path": "codex-0.173.0/features.txt",
+          "sha256": "3ee249bd1c5ccabdf3b10ddb8c83f22d32731557a6d6901a6fb9006d83526cb6"
+        }
+      ]
+    },
+    {
+      "cli": "codex",
+      "version": "0.174.0",
+      "files": [
+        {
+          "path": "codex-0.174.0/exec-help.txt",
+          "sha256": "6258d52e602d6f9700421278e9e12ca529f850224d813afa0462823dabd21d57"
+        },
+        {
+          "path": "codex-0.174.0/features.txt",
+          "sha256": "acc9854406374eaf88d8a157a8d6e2634ed75bc93420e04f44d3d553cccf5881"
+        }
+      ]
+    },
+    {
+      "cli": "codex",
+      "version": "0.175.0",
+      "files": [
+        {
+          "path": "codex-0.175.0/exec-help.txt",
+          "sha256": "5fd5c85cb16968a19104c8cbd9836cd5c047b41ab5dfc4a835df9f54a69ff0e0"
+        },
+        {
+          "path": "codex-0.175.0/features.txt",
+          "sha256": "0f3a9f21228088fdf5e6a5ef580038044639c9be494108f0419bcd93ce22ecd4"
+        }
+      ]
+    },
+    {
+      "cli": "codex",
+      "version": "0.176.1",
+      "files": [
+        {
+          "path": "codex-0.176.1/exec-help.txt",
+          "sha256": "1a988791a3a34197fbfd00bec7fd9fa064d233bc12e10526b2ae2db433a85dd5"
+        },
+        {
+          "path": "codex-0.176.1/features.txt",
+          "sha256": "c9be373add1dd17ed693691384a76b2ecedcafd16e0e599263f0956a23f03543"
+        }
+      ]
+    },
+    {
+      "cli": "codex",
+      "version": "0.177.4",
+      "files": [
+        {
+          "path": "codex-0.177.4/exec-help.txt",
+          "sha256": "1a988791a3a34197fbfd00bec7fd9fa064d233bc12e10526b2ae2db433a85dd5"
+        },
+        {
+          "path": "codex-0.177.4/features.txt",
+          "sha256": "ae572c2cbb1218960bc4ad288bef2038d90eea45f4ec70bece94e058c3e2b1c9"
+        }
+      ]
+    },
+    {
+      "cli": "codex",
+      "version": "0.178.0",
+      "files": [
+        {
+          "path": "codex-0.178.0/exec-help.txt",
+          "sha256": "1a988791a3a34197fbfd00bec7fd9fa064d233bc12e10526b2ae2db433a85dd5"
+        },
+        {
+          "path": "codex-0.178.0/features.txt",
+          "sha256": "fa63ac5d22bc045b06f9d691a6c77d4fc1d3469cc2290e586dfbf3e1dbfabd6f"
+        }
+      ]
+    },
+    {
+      "cli": "codex",
+      "version": "0.179.0",
+      "files": [
+        {
+          "path": "codex-0.179.0/exec-help.txt",
+          "sha256": "d7ff84c4708beda742572bfd388880f586342a96ab2017e75b687834dbc74bb7"
+        },
+        {
+          "path": "codex-0.179.0/features.txt",
+          "sha256": "832c8906faae373976566c10c63269b431f33adccda331b8d1bff77b7e7fe4ba"
+        }
+      ]
+    },
+    {
       "cli": "copilot",
       "version": "1.0.95",
       "files": [

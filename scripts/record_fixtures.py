@@ -62,6 +62,8 @@ UNKNOWN_OPTION = "--duo-fixture-unknown-option"
 def scrub(text: str) -> str:
     text = text.replace(str(Path.home()), "/home/user")
     text = re.sub(r"/(?:private/)?(?:tmp|var/folders)/[^\s\"']*", "/tmp/duo-fixture", text)
+    # A run directory on another drive, which a home-directory link can resolve to.
+    text = re.sub(r"/(?:run/media|media|mnt)/[^\s\"';]+", "/media/user", text)
     for name in {getpass.getuser(), os.environ.get("DUO_FIXTURE_ACCOUNT", "")} - {""}:
         text = re.sub(re.escape(name), "user", text, flags=re.I)
     text = UUID.sub("00000000-0000-0000-0000-000000000000", text)

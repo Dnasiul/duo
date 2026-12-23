@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Codex CLI 0.173.x to 0.179.x are in the tested range (now 0.162.1 to 0.179.x).
+  The newest patch release of each minor version passed the setup probes, a
+  write-denial check, the inspection smoke test and a live review on Linux with
+  native reviewers; macOS and Copilot-paired runs were not repeated. 0.180.x
+  stays outside the range.
+
 ## 0.12.2 (2026-12-22)
 
 ### Fixed

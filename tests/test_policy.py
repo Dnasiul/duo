@@ -53,12 +53,13 @@ class PolicyTests(unittest.TestCase):
                                ('codex', 'codex-cli 0.164.0'), ('codex', 'codex-cli 0.164.9'), ('codex', 'codex-cli 0.165.0'), ('codex', 'codex-cli 0.166.0'),
                                ('codex', 'codex-cli 0.167.0'), ('codex', 'codex-cli 0.168.0'), ('codex', 'codex-cli 0.169.1'),
                                ('codex', 'codex-cli 0.170.0'), ('codex', 'codex-cli 0.171.0'), ('codex', 'codex-cli 0.172.0'),
+                               ('codex', 'codex-cli 0.173.0'), ('codex', 'codex-cli 0.176.1'), ('codex', 'codex-cli 0.179.0'), ('codex', 'codex-cli 0.179.9'),
                                ('claude', '2.1.296 (Claude Code)'), ('claude', '2.1.400 (Claude Code)'),
                                ('copilot', 'GitHub Copilot CLI 1.0.95.'), ('copilot', 'GitHub Copilot CLI 1.0.120.')]:
             with self.subTest(agent=agent, version=version):
                 self.assertEqual(verify_version(agent, version), 'tested')
         # Codex 0.x minor releases may break compatibility; each needs evidence.
-        for agent, version in [('codex', 'codex-cli 0.173.0'), ('codex', 'codex-cli 0.162.0'),
+        for agent, version in [('codex', 'codex-cli 0.180.0'), ('codex', 'codex-cli 0.162.0'),
                                ('codex', 'codex-cli 1.0.0'), ('claude', '2.2.0 (Claude Code)'),
                                ('claude', '2.1.295 (Claude Code)'), ('claude', '3.0.0 (Claude Code)'),
                                ('copilot', 'GitHub Copilot CLI 1.1.0.'), ('copilot', 'GitHub Copilot CLI 1.0.94.'),
@@ -145,17 +146,17 @@ class PolicyTests(unittest.TestCase):
     def test_untested_versions_are_recorded_when_allowed(self):
         def run(argv, **kwargs):
             if '--version' in argv:
-                version = 'codex-cli 0.173.0' if argv[0] == 'codex' else '2.1.296 (Claude Code)'
+                version = 'codex-cli 0.180.0' if argv[0] == 'codex' else '2.1.296 (Claude Code)'
                 return subprocess.CompletedProcess(argv, 0, version, '')
             return subprocess.CompletedProcess(argv, 0, self.probe(argv), '')
         with patch('duo.adapters.shutil.which', side_effect=lambda name: name), patch('duo.adapters.subprocess.run', side_effect=run), patch('duo.adapters.check_claude_managed_files'), patch('duo.policy.check_claude_managed_files'):
-            with self.assertRaisesRegex(RunError, 'codex 0.173.0 is outside'):
+            with self.assertRaisesRegex(RunError, 'codex 0.180.0 is outside'):
                 CLIAdapter(self.config, self.store).preflight()
             adapter = CLIAdapter(replace(self.config, allow_untested_cli=True), self.store)
             adapter.preflight()
-        self.assertEqual(adapter.untested, {'codex': 'codex-cli 0.173.0'})
+        self.assertEqual(adapter.untested, {'codex': 'codex-cli 0.180.0'})
         audit = json.loads((self.store.path / 'reviewer-policy.json').read_text())
-        self.assertEqual(audit['untested_cli'], {'codex': 'codex-cli 0.173.0'})
+        self.assertEqual(audit['untested_cli'], {'codex': 'codex-cli 0.180.0'})
         # Every control probe still ran and passed.
         self.assertTrue(adapter.policy_verified)
         self.assertEqual(audit['codex']['verified_mcp_servers'], [])
@@ -358,8 +359,9 @@ class PolicyTests(unittest.TestCase):
                 self.assertNotIn('--subagents', argv)
                 # Codex 0.169+ --trust persists project trust (including MCP
                 # commands outside the sandbox) even with --ephemeral; 0.171+
-                # --remote attaches to another app server. Duo passes neither.
-                for flag in ('--trust', '--remote', '--remote-auth-token-env'):
+                # --remote attaches to another app server; 0.175+ --cloud and --env
+                # run the session on Codex Cloud. Duo passes none of them.
+                for flag in ('--trust', '--remote', '--remote-auth-token-env', '--cloud', '--env'):
                     self.assertFalse(any(arg == flag or arg.startswith(flag + '=') for arg in argv), flag)
                 for flag in codex_options():
                     self.assertIn(flag, argv)
