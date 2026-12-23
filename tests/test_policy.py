@@ -130,6 +130,18 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(options=options):
                 self.assertIn(('-c', 'allow_login_shell=false'), zip(options, options[1:]))
 
+    def test_codex_options_disable_subagents_in_both_web_modes(self):
+        # Newer models select subagent tools themselves, even with
+        # features.multi_agent and features.multi_agent_v2 reported false.
+        for options in (codex_options(), codex_options(allow_web=True)):
+            with self.subTest(options=options):
+                pairs = list(zip(options, options[1:]))
+                self.assertIn(('-c', 'agents.enabled=false'), pairs)
+                # multi_agent_v2 would take precedence over agents.enabled.
+                self.assertIn(('-c', 'features.multi_agent_v2=false'), pairs)
+                self.assertFalse([item for item in options if item.startswith('agents.')
+                                  and item != 'agents.enabled=false'])
+
     def test_untested_versions_are_recorded_when_allowed(self):
         def run(argv, **kwargs):
             if '--version' in argv:
@@ -342,6 +354,8 @@ class PolicyTests(unittest.TestCase):
                 self.assertIn('--no-daemon', argv)
                 self.assertIn('notify=[]', argv)
                 self.assertIn(('-c', 'allow_login_shell=false'), zip(argv, argv[1:]))
+                self.assertIn(('-c', 'agents.enabled=false'), zip(argv, argv[1:]))
+                self.assertNotIn('--subagents', argv)
                 # Codex 0.169+ --trust persists project trust (including MCP
                 # commands outside the sandbox) even with --ephemeral; 0.171+
                 # --remote attaches to another app server. Duo passes neither.

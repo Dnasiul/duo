@@ -475,6 +475,33 @@ def codex_usage_error(code: int, events: Path) -> bool:
         return False
 
 
+# Codex event item types that only a running subagent produces. A refused call to
+# a tool Codex does not offer is a "tool_call" item (0.178.0 and later) or no event.
+CODEX_SUBAGENT_ITEMS = ("collab_tool_call", "sub_agent_activity")
+
+
+def refuse_codex_subagents(events: Path) -> None:
+    """Stop the run if Codex's JSONL events show subagent activity.
+
+    A backstop for agents.enabled=false. Before 0.176.0 Codex logs a wait for a
+    subagent but not its start, so an empty result does not prove none ran.
+    """
+    try:
+        # The output limit bounds the file; most lines are skipped unparsed.
+        with events.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                if not any(name in line for name in CODEX_SUBAGENT_ITEMS):
+                    continue
+                event = _json_line(line)
+                item = event.get("item") if isinstance(event, dict) else None
+                if isinstance(item, dict) and item.get("type") in CODEX_SUBAGENT_ITEMS:
+                    raise AgentError("Codex used subagents, which Duo turns off; its review was "
+                                     "not accepted. Check for managed Codex settings and CLI "
+                                     "compatibility", category="configuration")
+    except OSError as exc:
+        raise AgentError("Cannot read the agent CLI's captured output", category="local") from exc
+
+
 def _json_line(line: str) -> object:
     try:
         return json.loads(line)
@@ -686,6 +713,8 @@ class CLIAdapter:
             code = run_process(argv, prompt, self.config.repo, timeout, stdout, stderr, env=env,
                                check=lambda: self.limit_message(stdout, stderr))
         except subprocess.TimeoutExpired as exc:
+            if backend == "native" and spec.kind == "codex":
+                refuse_codex_subagents(stdout)
             raise AgentTimeout("Agent CLI timed out") from exc
         except LimitExceeded as exc:
             # Retrying would likely repeat the runaway output; stop the run instead.
@@ -695,6 +724,8 @@ class CLIAdapter:
         finally:
             if backend == "copilot":
                 copilot.discard_runtime(directory)
+        if backend == "native" and spec.kind == "codex":
+            refuse_codex_subagents(stdout)
         if code:
             # Bounded reads; diagnostic text is kept local, never put in a prompt.
             # Only structured error fields are read from stdout, which otherwise

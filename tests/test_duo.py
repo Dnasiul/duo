@@ -933,6 +933,51 @@ print(json.dumps({'type':'result','is_error':False,'subtype':'success','structur
                 adapter("codex", "Review", 5)
             self.assertEqual(caught.exception.category, category)
 
+    def codex_with_events(self, events, ending):
+        """A fake Codex that writes a valid reply, prints events, then runs ending."""
+        return self.executable("codex-events", f"""import json, pathlib, sys, time
+sys.stdin.read()
+pathlib.Path(sys.argv[sys.argv.index('-o') + 1]).write_text(json.dumps({response("revise", "Plan")!r}))
+for event in {events!r}:
+    print(event if isinstance(event, str) else json.dumps(event), flush=True)
+{ending}
+""")
+
+    def test_codex_subagent_activity_stops_the_run(self):
+        # Item types recorded with codex-cli 0.162.1 (only the wait is logged)
+        # and 0.180.0 (the spawn and the subagent's completion too).
+        wait = {"type": "item.completed", "item": {"id": "item_0", "type": "collab_tool_call",
+                                                   "tool": "wait", "status": "completed"}}
+        activity = {"type": "item.started", "item": {"id": "item_2", "type": "sub_agent_activity",
+                                                     "kind": "completed"}}
+        filler = {"type": "item.completed", "item": {"type": "agent_message", "text": "x" * 200_000}}
+        for events, ending, timeout in (
+                ([wait], "", 5), ([activity], "", 5),
+                # Early activity counts however much output follows it.
+                ([wait, filler, filler], "", 5),
+                (["{damaged", wait], "", 5),
+                # Neither a failure nor a timeout may hide it behind a retry.
+                ([wait], "print('Server error', file=sys.stderr); sys.exit(1)", 5),
+                ([wait], "time.sleep(30)", 1)):
+            binary = self.codex_with_events(events, ending)
+            adapter = CLIAdapter(replace(self.config, codex_bin=binary), self.store)
+            with self.subTest(events=str(events)[:80], ending=ending), \
+                    self.assertRaisesRegex(AgentError, "subagents") as caught:
+                adapter("codex", "Review", timeout)
+            self.assertEqual(caught.exception.category, "configuration")
+            self.assertFalse(caught.exception.retryable)
+
+    def test_refused_or_quoted_subagent_calls_do_not_stop_the_run(self):
+        # codex-cli 0.178+ logs a call to a tool it does not offer as a plain tool_call.
+        refused = {"type": "item.completed", "item": {"id": "item_0", "type": "tool_call",
+                                                      "tool": "collaborationspawn_agent"}}
+        quoted = {"type": "item.completed", "item": {
+            "type": "agent_message", "text": '{"item": {"type": "collab_tool_call"}}'}}
+        odd = [["collab_tool_call"], {"item": "collab_tool_call"}, {"item": {"type": ["collab_tool_call"]}}]
+        binary = self.codex_with_events([refused, quoted, *odd, "collab_tool_call"], "")
+        adapter = CLIAdapter(replace(self.config, codex_bin=binary), self.store)
+        self.assertEqual(adapter("codex", "Review", 5)["decision"], "revise")
+
     def test_claude_failure_without_a_valid_stream_uses_its_last_result(self):
         # A damaged earlier event invalidates the stream; the result's fields still decide.
         binary = self.executable("claude-damaged", "import json\n"

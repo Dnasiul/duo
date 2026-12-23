@@ -38,6 +38,11 @@ CODEX_OVERRIDES = (
     # keys fail closed) and the smoke check; preflight uses these overrides
     # without --strict-config.
     "allow_login_shell=false",
+    # Newer models bring their own subagent tools: with features.multi_agent and
+    # features.multi_agent_v2 reported false they were still offered (0.162.1 to
+    # 0.180.0), and a subagent may use another model. This key removes them. It
+    # has no metadata surface either, so reviews also check Codex's events.
+    "agents.enabled=false",
     *(f"features.{name}=false" for name in CODEX_DISABLED),
 )
 # Claude Code tools: read-only inspection, plus web search and fetch with --allow-web.

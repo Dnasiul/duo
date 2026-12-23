@@ -171,6 +171,10 @@ names the cause:
 - `Copilot repository settings conflict with inspection policy: <path>`: the
   repository's own Copilot or Claude settings re-enable hooks, plugins, or
   environment injection. Remove those keys, or review a copy without them.
+- `Codex used subagents, which Duo turns off`: Codex started or waited for a
+  subagent despite `agents.enabled=false`, so its review was refused. Look for
+  managed Codex settings that turn subagents on; if there are none, treat it like a
+  drift `probe-failure`.
 - `Installed <cli> lacks required inspection options` or `... restrictions did not
   take effect`: the CLI changed. Treat it like a drift `probe-failure`: install a
   tested version and report the change.

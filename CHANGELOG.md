@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Native Codex reviewers can no longer start subagents. Duo turned off Codex's
+  `multi_agent` and `multi_agent_v2` features, and Codex reported them off, but
+  newer models (every GPT-6 model tested) were still offered the tools. A
+  subagent could run on a model other than the configured one, use extra quota,
+  and stay out of Duo's record. It kept the read-only sandbox. Duo now also passes
+  `agents.enabled=false`, and stops the run without retrying if Codex's events
+  show subagent activity. Affects 0.12.1 and earlier, on every supported Codex
+  version.
+
+### Documentation
+
+- `AGENTS.md` in the Codex home directory (`~/.codex/AGENTS.md`) reaches native
+  Codex reviewers even though Duo ignores user configuration.
+
 ## 0.12.1 (2026-12-22)
 
 ### Changed

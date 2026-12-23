@@ -532,7 +532,10 @@ read confinement, network denial, or every tool restriction on each run:
 - **Codex:** a fresh process with the read-only sandbox and approvals set to
   `never`; user configuration and executable rules are ignored during review.
   Explicit overrides disable MCP servers, apps, plugins, hooks, notification
-  commands, browser use, web search, multi-agent tools, and shell snapshots.
+  commands, browser use, web search, subagents, and shell snapshots. If Codex's
+  events still show subagent activity, the run stops without a retry.
+  Personal instructions in `~/.codex/AGENTS.md` (or `$CODEX_HOME/AGENTS.md`) are
+  not configuration to Codex and still reach the reviewer.
   Codex can use sandboxed commands to inspect repository files; its read-only
   sandbox does not limit reads to the repository. Codex runs with `--json`, so
   its transcript stays out of stderr and failures are classified from

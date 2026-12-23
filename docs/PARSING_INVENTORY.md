@@ -40,6 +40,7 @@ OS provenance note: many fixture artifacts (especially help/version/features/con
 | 18. Diff review: `git diff-tree --raw` file list and the unified diff | SAFE REFUSAL |
 | 19. Diff review: binary detection (`--numstat` and the diff text) | SAFE REFUSAL |
 | 20. Diff review: `git status --porcelain=v1 -z` and `rev-parse` repository checks | SAFE REFUSAL |
+| 21. `refuse_codex_subagents` event check | SAFE REFUSAL |
 
 ## 1) `preferences_domain_absent`
 
@@ -297,6 +298,14 @@ Since current `plan.md` §6 step 2, each CLI is compared with the latest **revie
 - **Provenance:** `test_unsupported_or_inconsistent_changes_are_refused_before_any_call`, `test_own_document_may_differ_but_nothing_else`, `test_repository_changes_during_the_run_stop_it` and `test_resume_rebuilds_the_change_and_refuses_a_moved_head`.
 - **Fallback:** an ID that is not 40 or 64 hex digits refuses; any tracked change other than Duo's own document, or a HEAD other than the reviewed head, stops the run as a local failure.
 - **Classification:** **SAFE REFUSAL**. **Residual:** untracked files are not checked; reviewers may read them, and the prompt names the captured diff as the subject.
+
+## 21) `refuse_codex_subagents`
+
+- **Location:** `src/duo/adapters.py` (`CODEX_SUBAGENT_ITEMS`, `refuse_codex_subagents`), run on native Codex's JSONL events after every exit and after a timeout.
+- **Parsing dependency:** an event whose `item.type` is `collab_tool_call` or `sub_agent_activity`. A refused call to a tool Codex does not offer is a `tool_call` item (0.178.0 and later) or no event, and does not count.
+- **Provenance:** events of real CLIs, 0.162.1 to 0.180.0, driven by a fake model server on Linux (2026-12-22): all 23 runs that started a subagent are refused, and all 92 without one, plus 33 saved live Codex logs, are accepted. `test_codex_subagent_activity_stops_the_run` and `test_refused_or_quoted_subagent_calls_do_not_stop_the_run`.
+- **Fallback:** `agents.enabled=false` is the control; this check is a backstop. Subagent activity is a `configuration` failure (one attempt).
+- **Classification:** **SAFE REFUSAL**. **Residual:** renamed item types would go unnoticed, and before 0.176.0 a subagent that is never waited for leaves no event.
 
 ## Considered and excluded
 
